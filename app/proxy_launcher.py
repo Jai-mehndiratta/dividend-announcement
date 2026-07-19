@@ -122,7 +122,7 @@ def main():
         if "Forwarding HTTP traffic from" in line:
             match = re.search(r"https://[a-zA-Z0-9-]+\.(serveo\.net|serveousercontent\.com)", line)
             if match:
-                url = match.group(0)
+                url = match.group(0).replace("https://", "http://")
                 break
             
     if url:
