@@ -98,7 +98,7 @@ def start_proxy_server(port=8888):
             except Exception:
                 break
     
-    t = threading.Thread(run_loop)
+    t = threading.Thread(target=run_loop)
     t.daemon = True
     t.start()
     return server
