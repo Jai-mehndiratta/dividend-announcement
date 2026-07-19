@@ -119,10 +119,11 @@ def main():
         if not line:
             break
         print(line.strip())
-        match = re.search(r"https://[a-zA-Z0-9-]+\.serveo\.net", line)
-        if match:
-            url = match.group(0)
-            break
+        if "Forwarding HTTP traffic from" in line:
+            match = re.search(r"https://[a-zA-Z0-9-]+\.(serveo\.net|serveousercontent\.com)", line)
+            if match:
+                url = match.group(0)
+                break
             
     if url:
         print("\n" + "="*60)
