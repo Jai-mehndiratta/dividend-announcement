@@ -135,7 +135,7 @@ def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 20, is
 
 
 def fetch_corporate_actions(session: requests.Session) -> list[dict] | None:
-    from_date, to_date = _date_window(days_back=90, days_forward=30)
+    from_date, to_date = _date_window(days_back=7, days_forward=1)
     url = (
         "https://www.nseindia.com/api/corporates-corporateActions"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
@@ -175,8 +175,8 @@ def fetch_announcements(session: requests.Session) -> list[dict] | None:
 def fetch_board_meetings(session: requests.Session) -> list[dict] | None:
     ist = _now_ist()
     today = datetime(ist.year, ist.month, ist.day)
-    from_date = _ddmmyyyy(today - timedelta(days=90))
-    to_date = _ddmmyyyy(today + timedelta(days=90))
+    from_date = _ddmmyyyy(today - timedelta(days=3))
+    to_date = _ddmmyyyy(today + timedelta(days=1))
     url = (
         "https://www.nseindia.com/api/corporate-board-meetings"
         f"?index=equities&from_date={from_date}&to_date={to_date}"

@@ -530,10 +530,12 @@ git push
 ### Fetcher Implementation Details
 - **Single session:** `fetch_all()` creates one `curl_cffi` session, warms cookies once, reuses it for all 4 endpoints
 - **User-Agent rotation:** Random UA chosen from 5 Chrome/Firefox profiles per session
-- **Date windows:** Small windows prevent massive responses:
-  - Corporate actions: 90 days back, 30 days forward
-  - Announcements: 14 days back, 7 days forward (was 180+30 = 210 days)
-  - Board meetings: 90 days back, 90 days forward
+- **Date windows:** Small windows prevent massive responses and timeouts from Render:
+  - Corporate actions: 7 days back, 1 day forward
+  - Announcements: 1 day back, 0 days forward
+  - Board meetings: 3 days back, 1 day forward
+  - F&O bhavcopy: latest available trading day
+- **Fallback:** If date-filtered fetch times out, fetcher retries without date params (returns up to 20 items)
 - **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from Render; GitHub Actions may need a proxy if IP is blocked.
 
 ### Announcement Processing
