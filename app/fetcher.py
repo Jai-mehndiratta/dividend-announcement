@@ -88,7 +88,7 @@ def _ddmmyyyy(d: datetime) -> str:
     return d.strftime("%d-%m-%Y")
 
 
-def _date_window(days_back: int = 90, days_forward: int = 30) -> tuple[str, str]:
+def _date_window(days_back: int = 3, days_forward: int = 1) -> tuple[str, str]:
     ist = _now_ist()
     today = datetime(ist.year, ist.month, ist.day)
     return (
@@ -156,7 +156,7 @@ def fetch_corporate_actions(session: requests.Session) -> list[dict] | None:
 
 
 def fetch_announcements(session: requests.Session) -> list[dict] | None:
-    from_date, to_date = _date_window(days_back=14, days_forward=7)
+    from_date, to_date = _date_window(days_back=1, days_forward=0)
     url = (
         "https://www.nseindia.com/api/corporate-announcements"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
