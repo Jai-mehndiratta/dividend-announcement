@@ -663,17 +663,17 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 - **NSE Cloud Blocking Analysis**: Confirmed that Render and GitHub Actions IPs are blocked directly by NSE's security shield (timeouts), making a **Residential Proxy** in `NSE_PROXY` a hard requirement for cloud fetches.
 - **Proxy Fallback List**: `NSE_PROXY` now accepts a comma-separated list of residential proxies. `fetcher.py` rotates through them on each retry attempt. Tested on 2026-07-20; **5 working proxies** found out of 588 tested.
 
-### Tested Working Residential Proxies (2026-07-20)
-| # | Proxy | Status |
-|---|-------|--------|
-| 1 | `http://50.205.246.13:80` | Working |
-| 2 | `http://13.202.63.200:3128` | Working |
+### Tested Residential Proxies (2026-07-20)
+| # | Proxy | Local health check | Notes |
+|---|-------|-------------------|-------|
+| 1 | `http://50.205.246.13:80` | dead from cloud | May only work from specific networks |
+| 2 | `http://13.202.63.200:3128` | dead from cloud | May only work from specific networks |
 
 ### Proxy Configuration
 - **Local `.env`**: Set `NSE_PROXY` to a comma-separated list of working proxies
-- **GitHub Actions**: The workflow uses the `NSE_PROXY` secret, falling back to the tested list above if the secret is not set
-- **Rotation**: On each fetch retry (3 attempts), `fetcher.py` rotates to the next proxy in the list
-- **Preference**: GitHub Actions is now the primary deployment target (Render remains for hosting only)
+- **GitHub Actions**: Uses `${{ secrets.NSE_PROXY }}` if set; otherwise no proxy is used
+- **Rotation**: On each fetch retry, `fetcher.py` rotates through the configured proxies
+- **Reliability note**: Free residential proxies frequently fail from cloud runners. If `NSE_PROXY` is empty or all proxies fail, the fetcher falls back to direct connection and `quick_build.py` may return empty data rather than blocking indefinitely.
 
 ---
 

@@ -94,6 +94,41 @@ def _session(proxy_list: list[str] | None = None, attempt_index: int = 0) -> req
     return s
 
 
+def _check_proxy(proxy_url: str, timeout: int = 5) -> bool:
+    """Quick connectivity check for a proxy using the actual NSE API."""
+    s = None
+    try:
+        s = requests.Session(impersonate="chrome")
+        s.proxies = {"http": proxy_url, "https": proxy_url}
+        s.headers.update(_HEADERS)
+        url = "https://www.nseindia.com/api/corporates-corporateActions?index=equities&from_date=01-01-2025&to_date=01-01-2025"
+        resp = s.get(url, timeout=timeout)
+        return resp is not None and resp.status_code == 200
+    except Exception:
+        return False
+    finally:
+        if s:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+
+def _get_healthy_proxies(proxy_list: list[str]) -> list[str]:
+    if not proxy_list:
+        return []
+    healthy = []
+    print(f"[fetcher] Checking {len(proxy_list)} proxies...")
+    for proxy in proxy_list:
+        if _check_proxy(proxy):
+            healthy.append(proxy)
+            print(f"[fetcher] Proxy OK: {proxy}")
+        else:
+            print(f"[fetcher] Proxy dead: {proxy}")
+    print(f"[fetcher] Healthy proxies: {len(healthy)}/{len(proxy_list)}")
+    return healthy
+
+
 def _now_ist() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
 
@@ -134,17 +169,17 @@ def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True, pro
 def _get_proxy_list() -> list[str]:
     raw = os.getenv("NSE_PROXY", "").strip()
     proxies = _parse_proxy_list(raw)
-    print(f"[fetcher] Loaded {len(proxies)} NSE proxies from NSE_PROXY")
-    return proxies
+    healthy = _get_healthy_proxies(proxies)
+    print(f"[fetcher] Using {len(healthy)} healthy NSE proxies")
+    return healthy
 
 
-def fetch_corporate_actions() -> list[dict] | None:
+def fetch_corporate_actions(proxy_list: list[str] | None = None) -> list[dict] | None:
     from_date, to_date = _date_window()
     url = (
         "https://www.nseindia.com/api/corporates-corporateActions"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    proxy_list = _get_proxy_list()
     data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
@@ -153,20 +188,19 @@ def fetch_corporate_actions() -> list[dict] | None:
     return None
 
 
-def fetch_announcements() -> list[dict] | None:
+def fetch_announcements(proxy_list: list[str] | None = None) -> list[dict] | None:
     from_date, to_date = _date_window(days_back=180, days_forward=30)
     url = (
         "https://www.nseindia.com/api/corporate-announcements"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    proxy_list = _get_proxy_list()
     data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
     return None
 
 
-def fetch_board_meetings() -> list[dict] | None:
+def fetch_board_meetings(proxy_list: list[str] | None = None) -> list[dict] | None:
     ist = _now_ist()
     today = datetime(ist.year, ist.month, ist.day)
     from_date = _ddmmyyyy(today - timedelta(days=180))
@@ -175,7 +209,6 @@ def fetch_board_meetings() -> list[dict] | None:
         "https://www.nseindia.com/api/corporate-board-meetings"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    proxy_list = _get_proxy_list()
     data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
@@ -192,14 +225,13 @@ def _bhavcopy_date() -> datetime:
     return d
 
 
-def fetch_fo_symbols() -> set[str] | None:
+def fetch_fo_symbols(proxy_list: list[str] | None = None) -> set[str] | None:
     d = _bhavcopy_date()
     date_str = d.strftime("%Y%m%d")
     url = (
         f"https://nsearchives.nseindia.com/content/fo/"
         f"BhavCopy_NSE_FO_0_0_0_{date_str}_F_0000.csv.zip"
     )
-    proxy_list = _get_proxy_list()
     content = _fetch_url_with_retry(url, is_json=False, proxy_list=proxy_list)
     if not content:
         return None
@@ -261,10 +293,11 @@ def _warm_cookies(session: requests.Session) -> None:
 
 
 def fetch_all() -> dict:
-    ca = fetch_corporate_actions()
-    announcements = fetch_announcements()
-    board_meetings = fetch_board_meetings()
-    fo_symbols = fetch_fo_symbols()
+    proxy_list = _get_proxy_list()
+    ca = fetch_corporate_actions(proxy_list=proxy_list)
+    announcements = fetch_announcements(proxy_list=proxy_list)
+    board_meetings = fetch_board_meetings(proxy_list=proxy_list)
+    fo_symbols = fetch_fo_symbols(proxy_list=proxy_list)
     return {
         "ca": ca if ca is not None else [],
         "announcements": announcements if announcements is not None else [],
