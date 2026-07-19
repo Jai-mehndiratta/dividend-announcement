@@ -1,73 +1,18 @@
 """FastAPI application — NSE Dividend Tracker."""
 
-import os
-import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query, Request, BackgroundTasks
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app import database as db
-from app.fetcher import fetch_all
-from app.processor import process_corporate_actions, process_announcements
 
 _TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
-
-FETCH_TOKEN = os.getenv("FETCH_TOKEN", "change-me-to-a-random-string")
-
-
-def _verify_fetch_token(request: Request) -> None:
-    token = request.query_params.get("token", "")
-    if FETCH_TOKEN != "change-me-to-a-random-string" and token != FETCH_TOKEN:
-        raise HTTPException(status_code=403, detail="Invalid or missing token")
-
-
-def _now_ist() -> datetime:
-    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
-
-
-def _run_fetch_job() -> None:
-    try:
-        start_time = time.time()
-        data = fetch_all()
-        ca_stats = process_corporate_actions(data.get("ca"), data.get("board_meetings"), data.get("fo_symbols"))
-        ann_stats = process_announcements(data.get("announcements"))
-        completed = db.auto_complete_events(db.market_date_ist())
-
-        # Fetch current prices for all active symbols using Angel One
-        symbols = db.get_all_active_symbols()
-        if symbols:
-            price_map = fetch_current_prices(symbols)
-            price_rows = [
-                {"symbol": sym, "date": db.market_date_ist(), "close_price": price}
-                for sym, price in price_map.items()
-                if price is not None
-            ]
-            if price_rows:
-                db.upsert_price_history(price_rows)
-                # Update dividend_events with latest price
-                for sym, price in price_map.items():
-                    if price is not None:
-                        db.execute(
-                            "UPDATE dividend_events SET current_market_price = ? WHERE company_id = (SELECT id FROM companies WHERE symbol = ?)",
-                            (price, sym),
-                        )
-
-        stats = {
-            **ca_stats,
-            **ann_stats,
-            "errors": 0,
-            "execution_time_s": round(time.time() - start_time, 1),
-        }
-        db.insert_run_log(stats)
-        print(f"[scheduler] Fetch complete: {stats}")
-    except Exception as exc:
-        print(f"[scheduler] Fetch failed: {exc}")
 
 
 @asynccontextmanager
@@ -339,16 +284,6 @@ async def api_dividends(
         "last_updated": db.get_last_updated(),
         "market_date": db.market_date_ist(),
     }
-
-
-@app.api_route("/fetch", methods=["GET", "POST"])
-async def trigger_fetch(request: Request, background_tasks: BackgroundTasks):
-    _verify_fetch_token(request)
-    background_tasks.add_task(_run_fetch_job)
-    return JSONResponse({
-        "status": "ok",
-        "message": "Fetch started in background.",
-    })
 
 
 @app.get("/api/health")
