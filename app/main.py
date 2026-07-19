@@ -312,6 +312,27 @@ async def api_dividends(
     }
 
 
+@app.get("/api/fetch")
+async def trigger_fetch(
+    background_tasks: BackgroundTasks,
+    token: str = Query(None)
+):
+    import os
+    expected_token = os.getenv("FETCH_TOKEN", "default_token")
+    if not token or token != expected_token:
+        return JSONResponse(status_code=401, content={"error": "Unauthorized"})
+    
+    def run_fetch_task():
+        from quick_build import main as run_quick_build
+        try:
+            run_quick_build()
+        except Exception as e:
+            print(f"[api_fetch] Fetch task failed: {e}")
+            
+    background_tasks.add_task(run_fetch_task)
+    return {"status": "fetching_started"}
+
+
 @app.get("/api/health")
 async def health():
     return {"status": "healthy", "dividend_count": db.get_event_count()}
