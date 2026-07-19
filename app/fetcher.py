@@ -119,7 +119,7 @@ def _warm_cookies(session: requests.Session) -> None:
         pass
 
 
-def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 60, is_json: bool = True) -> bytes | dict | None:
+def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 20, is_json: bool = True) -> bytes | dict | None:
     for attempt in range(3):
         try:
             _warm_cookies(session)
@@ -145,6 +145,13 @@ def fetch_corporate_actions(session: requests.Session) -> list[dict] | None:
         return data
     if isinstance(data, dict) and isinstance(data.get("data"), list):
         return data["data"]
+    print("[fetcher] CA date-filtered fetch failed, trying without date params...")
+    fallback_url = "https://www.nseindia.com/api/corporates-corporateActions?index=equities"
+    data = _fetch_with_retry(session, fallback_url)
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict) and isinstance(data.get("data"), list):
+        return data["data"]
     return None
 
 
@@ -155,6 +162,11 @@ def fetch_announcements(session: requests.Session) -> list[dict] | None:
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
     data = _fetch_with_retry(session, url)
+    if isinstance(data, list):
+        return data
+    print("[fetcher] Announcements date-filtered fetch failed, trying without date params...")
+    fallback_url = "https://www.nseindia.com/api/corporate-announcements?index=equities"
+    data = _fetch_with_retry(session, fallback_url)
     if isinstance(data, list):
         return data
     return None
@@ -170,6 +182,11 @@ def fetch_board_meetings(session: requests.Session) -> list[dict] | None:
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
     data = _fetch_with_retry(session, url)
+    if isinstance(data, list):
+        return data
+    print("[fetcher] Board meetings date-filtered fetch failed, trying without date params...")
+    fallback_url = "https://www.nseindia.com/api/corporate-board-meetings?index=equities"
+    data = _fetch_with_retry(session, fallback_url)
     if isinstance(data, list):
         return data
     return None
@@ -251,8 +268,12 @@ def fetch_all() -> dict:
     session = _create_session(proxy_url=proxy_url)
 
     try:
-        _warm_cookies(session)
-        print("[fetcher] Session warmed")
+        print("[fetcher] Probing NSE connectivity from this environment...")
+        probe = _fetch_with_retry(session, "https://www.nseindia.com/", timeout=15, is_json=False)
+        if probe is None:
+            print("[fetcher] WARNING: Cannot reach nseindia.com from this environment. All NSE fetches will likely fail.")
+        else:
+            print(f"[fetcher] NSE homepage reachable ({len(probe)} bytes). Session warmed.")
 
         print("[fetcher] Fetching corporate actions...")
         ca = fetch_corporate_actions(session)
