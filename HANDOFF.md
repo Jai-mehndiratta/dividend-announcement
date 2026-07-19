@@ -644,7 +644,17 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 - Set up GitHub Actions workflow for daily data fetch
 - All 186 companies now show prices on the website
 
+## 21. Recent Updates (as of 2026-07-20)
+
+- **Default Ex-Date Sorting**: Set ex-dates to sort in descending order (`desc`) by default on page load/refresh, ensuring users instantly see upcoming dividends first.
+- **Scraper Runtime Display Fix**: Modified the "Last Updated" timestamp query in `app/database.py` to query the latest log timestamp from the `run_logs` table instead of using `dividend_events`. This ensures the dashboard reflects the correct execution date even if a fetch run returns 0 new dividend events.
+- **IST Timezone Auto-Conversion**: Updated the "Last Updated" parsing logic to parse UTC timestamps (the runner default) and automatically convert them to the IST (+5:30) timezone before display.
+- **Type-Safe Sorting & Null Handling**: Fixed a critical crash where sorting float columns (like Yield and Amount) when `None` was present raised a `TypeError`. None values now cleanly fall back to the bottom of the table in both ascending and descending states.
+- **Inline SVG Favicon**: Replaced the missing `stock.png` link with a lightweight, inline SVG graph icon (📈).
+- **Background `/api/fetch` Endpoint**: Implemented a token-secured `/api/fetch` route that triggers the fetch script in the background of the Render server without timing out the browser request.
+- **NSE Cloud Blocking Analysis**: Confirmed that Render and GitHub Actions IPs are blocked directly by NSE's security shield (timeouts), making a **Residential Proxy** in `NSE_PROXY` a hard requirement for cloud fetches.
+
 ---
 
 *Document generated: 2026-07-19*  
-*Last updated: 2026-07-19*
+*Last updated: 2026-07-20*
