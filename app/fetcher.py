@@ -13,32 +13,20 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-import random
-
-_USER_AGENTS = [
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/123.0",
-]
-
-_HEADERS_TEMPLATE = {
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36",
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
-    "Referer": "https://www.nseindia.com/",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
     "Origin": "https://www.nseindia.com",
-    "Sec-Fetch-Site": "same-origin",
-    "Sec-Fetch-Mode": "cors",
-    "Sec-Fetch-Dest": "empty",
+    "Referer": "https://www.nseindia.com/",
 }
 
 
 def _session() -> requests.Session:
     s = requests.Session(impersonate="chrome")
-    headers = _HEADERS_TEMPLATE.copy()
-    headers["User-Agent"] = random.choice(_USER_AGENTS)
-    s.headers.update(headers)
+    s.headers.update(_HEADERS)
     proxy_url = os.getenv("NSE_PROXY")
     if proxy_url:
         s.proxies = {
