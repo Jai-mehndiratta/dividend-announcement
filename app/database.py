@@ -506,12 +506,21 @@ def get_last_updated() -> str:
     conn = get_connection()
     try:
         row = conn.execute(
+            "SELECT run_time FROM run_logs ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        if row and row["run_time"]:
+            try:
+                dt = datetime.fromisoformat(row["run_time"])
+                return dt.strftime("%d-%b-%Y %I:%M %p")
+            except Exception:
+                return row["run_time"]
+                
+        row = conn.execute(
             "SELECT updated_at FROM dividend_events ORDER BY id DESC LIMIT 1"
         ).fetchone()
         if not row or not row["updated_at"]:
             return ""
         try:
-            # Parse the ISO datetime string
             dt = datetime.fromisoformat(row["updated_at"])
             return dt.strftime("%d-%b-%Y %I:%M %p")
         except Exception:

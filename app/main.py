@@ -132,7 +132,7 @@ def _datetime_str_to_market_date(iso_str: str) -> str:
 
 def _get_dividends_data(
     sort: str = "ex_date",
-    order: str = "asc",
+    order: str = "desc",
     fo_only: bool = False,
     search: str = "",
     min_yield: str = "",
@@ -226,7 +226,7 @@ def _get_dividends_data(
 async def dividends_dashboard(
     request: Request,
     sort: str = Query("ex_date"),
-    order: str = Query("asc"),
+    order: str = Query("desc"),
     fo_only: bool = Query(False),
     search: str = Query(""),
     min_yield: str = Query(""),
@@ -290,7 +290,7 @@ def _backfill_missing_prices(rows: list[dict]) -> None:
 @app.get("/api/dividends")
 async def api_dividends(
     sort: str = Query("ex_date"),
-    order: str = Query("asc"),
+    order: str = Query("desc"),
     fo_only: bool = Query(False),
     min_yield: str = Query(""),
     search: str = Query(""),
