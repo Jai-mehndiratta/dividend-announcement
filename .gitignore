@@ -10,7 +10,10 @@ venv/
 .env.venv
 
 # Database
-# Note: dividends.db is committed by GitHub Actions and must be tracked
+# Note: dividends.db is committed by GitHub Actions using `git add -f dividends.db`
+*.db
+*.sqlite
+*.sqlite3
 
 # IDE
 .vscode/

@@ -9,13 +9,3 @@ services:
         value: dividends.db
       - key: FETCH_TOKEN
         generateValue: true
-      - key: ANGEL_API_KEY
-        value: nG1fD3lq
-      - key: ANGEL_CLIENT_ID
-        value: AAAJ685007
-      - key: ANGEL_MPIN
-        value: 8935
-      - key: ANGEL_TOTP_SECRET
-        value: WFWIQBNJAFMPSWBGVN3Z54ANTI
-      - key: BROKER_CLIENT_TYPE
-        value: angel_one

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, Query, Request
+from fastapi import FastAPI, Query, Request, BackgroundTasks
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
@@ -18,6 +18,32 @@ templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    try:
+        from app.fetcher import fetch_current_prices
+        symbols = db.get_all_active_symbols()
+        if symbols:
+            price_map = fetch_current_prices(symbols)
+            today = db.market_date_ist()
+            price_rows = [
+                {"symbol": sym, "date": today, "close_price": price}
+                for sym, price in price_map.items()
+                if price is not None
+            ]
+            if price_rows:
+                db.upsert_price_history(price_rows)
+                conn = db.get_connection()
+                try:
+                    for sym, price in price_map.items():
+                        if price is not None:
+                            conn.execute(
+                                "UPDATE dividend_events SET current_market_price = ? WHERE company_id = (SELECT id FROM companies WHERE symbol = ?)",
+                                (price, sym),
+                            )
+                    conn.commit()
+                finally:
+                    conn.close()
+    except Exception as exc:
+        print(f"[main] Background price fetch failed: {exc}")
     yield
 
 

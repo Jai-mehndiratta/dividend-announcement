@@ -1,12 +1,16 @@
-"""NSE data fetcher — corporate actions, announcements, board meetings, F&O bhavcopy."""
+"""Exchange data fetcher — corporate actions, announcements, board meetings, F&O bhavcopy."""
 
 import io
+import os
 import re
 import zipfile
 from datetime import datetime, timedelta, timezone
 
 import csv
 from curl_cffi import requests
+
+from dotenv import load_dotenv
+load_dotenv()
 
 
 _CHROME_UA = (
@@ -18,8 +22,6 @@ _HEADERS = {
     "User-Agent": _CHROME_UA,
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
-    "Origin": "https://www.nseindia.com",
-    "Referer": "https://www.nseindia.com/",
 }
 
 
@@ -27,13 +29,6 @@ def _session() -> requests.Session:
     s = requests.Session(impersonate="chrome")
     s.headers.update(_HEADERS)
     return s
-
-
-def _warm_cookies(session: requests.Session) -> None:
-    try:
-        session.get("https://www.nseindia.com/", timeout=15)
-    except Exception:
-        pass
 
 
 def _now_ist() -> datetime:
@@ -53,6 +48,14 @@ def _date_window(days_back: int = 365, days_forward: int = 120) -> tuple[str, st
     )
 
 
+def _safe_get(session: requests.Session, url: str, timeout: int = 60):
+    try:
+        return session.get(url, timeout=timeout)
+    except Exception as exc:
+        print(f"[fetcher] request failed: {exc}")
+        return None
+
+
 def fetch_corporate_actions() -> list[dict] | None:
     from_date, to_date = _date_window()
     url = (
@@ -62,9 +65,8 @@ def fetch_corporate_actions() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=60)
-        if resp.status_code != 200:
-            print(f"[fetcher] CA HTTP {resp.status_code}")
+        resp = _safe_get(s, url)
+        if not resp or resp.status_code != 200:
             return None
         data = resp.json()
     except Exception as exc:
@@ -89,9 +91,8 @@ def fetch_announcements() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=60)
-        if resp.status_code != 200:
-            print(f"[fetcher] Announcements HTTP {resp.status_code}")
+        resp = _safe_get(s, url)
+        if not resp or resp.status_code != 200:
             return None
         data = resp.json()
     except Exception as exc:
@@ -117,9 +118,8 @@ def fetch_board_meetings() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=60)
-        if resp.status_code != 200:
-            print(f"[fetcher] Board meetings HTTP {resp.status_code}")
+        resp = _safe_get(s, url)
+        if not resp or resp.status_code != 200:
             return None
         data = resp.json()
     except Exception as exc:
@@ -153,9 +153,8 @@ def fetch_fo_symbols() -> set[str] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=60)
-        if resp.status_code != 200:
-            print(f"[fetcher] F&O bhavcopy HTTP {resp.status_code}")
+        resp = _safe_get(s, url)
+        if not resp or resp.status_code != 200:
             return None
         content = resp.content
     except Exception as exc:
@@ -213,22 +212,56 @@ def fetch_fo_symbols() -> set[str] | None:
     return fo_set
 
 
+def _warm_cookies(session: requests.Session) -> None:
+    try:
+        session.get("https://www.nseindia.com/", timeout=15)
+    except Exception:
+        pass
+
+
 def fetch_all() -> dict:
+    ca = fetch_corporate_actions()
+    announcements = fetch_announcements()
+    board_meetings = fetch_board_meetings()
+    fo_symbols = fetch_fo_symbols()
     return {
-        "ca": fetch_corporate_actions(),
-        "announcements": fetch_announcements(),
-        "board_meetings": fetch_board_meetings(),
-        "fo_symbols": fetch_fo_symbols(),
+        "ca": ca if ca is not None else [],
+        "announcements": announcements if announcements is not None else [],
+        "board_meetings": board_meetings if board_meetings is not None else [],
+        "fo_symbols": fo_symbols if fo_symbols is not None else set(),
     }
 
 
 def fetch_current_prices(symbols: list[str]) -> dict[str, float | None]:
-    """Fetch current prices using Angel One API."""
+    """Fetch current prices using Yahoo Finance."""
     if not symbols:
         return {}
+    return _fetch_yahoo_prices(symbols)
+
+
+def _fetch_yahoo_prices(symbols: list[str]) -> dict[str, float | None]:
+    """Fallback price fetcher using Yahoo Finance chart API."""
+    result: dict[str, float | None] = {sym: None for sym in symbols}
+    s = _session()
     try:
-        from app.angelone import fetch_prices
-        return fetch_prices(symbols)
+        for sym in symbols:
+            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS"
+            resp = _safe_get(s, url, timeout=15)
+            if not resp or resp.status_code != 200:
+                continue
+            data = resp.json()
+            chart_result = data.get("chart", {}).get("result")
+            if not chart_result or not isinstance(chart_result, list):
+                continue
+            meta = chart_result[0].get("meta", {})
+            price = meta.get("regularMarketPrice")
+            if price is not None:
+                try:
+                    result[sym] = float(price)
+                except (ValueError, TypeError):
+                    pass
     except Exception as exc:
-        print(f"[fetcher] Angel One price fetch failed: {exc}")
-        return {sym: None for sym in symbols}
+        print(f"[fetcher] Yahoo Finance request failed: {exc}")
+    finally:
+        s.close()
+    return result
