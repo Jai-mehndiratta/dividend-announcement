@@ -177,7 +177,7 @@ CREATE TABLE fo_symbols (
 - **Board Meetings:** `https://www.nseindia.com/api/corporate-board-meetings`
 - **F&O Bhavcopy:** `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{date}_F_0000.csv.zip`
 
-**Important:** NSE blocks requests from some cloud IPs (GitHub Actions runners). Direct requests from **Render** work. The fetcher uses `curl_cffi` with Chrome impersonation, a **single persistent session** per `fetch_all()` call, and **small date windows** to avoid massive responses.
+**Important:** NSE can block date-filtered API requests from some cloud IPs. The fetcher uses `curl_cffi` with Chrome impersonation, a **single persistent session** per fetch cycle, **small date windows**, and **bare-endpoint fallback** to maximize data collection from Render.
 
 ### Yahoo Finance
 - **URL:** `https://query1.finance.yahoo.com/v8/finance/chart/{SYMBOL}.NS`
@@ -210,7 +210,8 @@ CREATE TABLE fo_symbols (
 |----------|----------|-------------|
 | `DATABASE_PATH` | No | Path to SQLite DB (default: `dividends.db`) |
 | `FETCH_TOKEN` | No | Token for manual fetch trigger via `/api/fetch` |
-| `NSE_PROXY` | No | Optional HTTP proxy URL for NSE fetch. Direct connection works from Render; leave empty unless you have a working proxy. |
+| `FETCH_CYCLES` | No | Number of fetch cycles per invocation. Default: `1`. Use `2` or `3` to accumulate more data from bare-endpoint caps. |
+| `NSE_PROXY` | No | Optional HTTP proxy URL for NSE fetch. Leave empty unless you have a residential proxy that works from Render. |
 
 **Note:** Angel One credentials were removed. The app no longer uses `ANGEL_API_KEY`, `ANGEL_CLIENT_ID`, `ANGEL_MPIN`, `ANGEL_TOTP_SECRET`, or `BROKER_CLIENT_TYPE`.
 
@@ -266,7 +267,6 @@ Create `.env` file:
 ```env
 FETCH_TOKEN=your-secure-token-here
 DATABASE_PATH=dividends.db
-NSE_PROXY=http://50.205.246.13:80,http://13.202.63.200:3128
 ```
 
 **Note:** No Angel One credentials needed anymore.
@@ -382,8 +382,10 @@ Render auto-deploys when:
 ### Important Notes
 - Render uses **free tier** — app sleeps after inactivity
 - First request after sleep takes ~30 seconds to wake up
-- NSE fetches will **always fail** from Render due to IP blocking
+- Some Render IPs can reach NSE directly; some date-filtered endpoints may hang
+- The fetcher uses bare-endpoint fallback to get ~20 items per endpoint when date params hang
 - The app is **read-only** on Render — it only serves from the database
+- Use `/api/fetch` or external cron to update data
 
 ---
 
@@ -425,10 +427,10 @@ Render auto-deploys when:
 ## 12. Known Issues & Limitations
 
 ### 1. NSE API Blocking
-- **Issue:** NSE blocks requests from cloud IPs (Render, GitHub Actions, most AWS/GCP/Azure IPs)
-- **Impact:** Data cannot be fetched from Render or GitHub Actions
-- **Workaround:** Fetch data locally or from a non-cloud network, then commit the database
-- **Future fix:** Consider a proxy service, VPN, or switching to a different data provider
+- **Issue:** NSE can block or hang on date-filtered API requests from some cloud IPs
+- **Impact:** Full historical data requires residential IP or local fetch
+- **Workaround:** Fetcher uses bare-endpoint fallback (~20 items per endpoint) and multi-cycle accumulation
+- **Future fix:** Residential proxy or alternative data provider
 
 ### 2. GitHub Actions Push Permissions
 - **Issue:** `GITHUB_TOKEN` has read-only permissions
@@ -553,6 +555,7 @@ git push
   - Board meetings: 3 days back, 1 day forward
   - F&O bhavcopy: latest available trading day
 - **Fallback:** If date-filtered fetch times out, fetcher retries without date params (NSE returns ~20 items)
+- **Multi-cycle accumulation:** Set `FETCH_CYCLES` env var to run multiple fetch cycles per invocation. Each cycle uses a fresh session and accumulates unique items. Useful for working around bare-endpoint caps.
 - **Actual Render behavior:** Homepage works, date-filtered APIs may hang on some IPs, bare APIs return ~20 items. The working bot on Render gets fuller data because its specific IP doesn't trigger the date-param hang.
 - **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from most Render IPs; some may need a proxy.
 
@@ -636,8 +639,8 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 ## 18. Troubleshooting
 
 ### NSE fetch times out
-- **Cause:** NSE blocks cloud IPs
-- **Solution:** Run `quick_build.py` from local network
+- **Cause:** Date-filtered endpoints hang on some Render IPs
+- **Solution:** Fetcher automatically falls back to bare endpoints; use `FETCH_CYCLES=2` or `3` to accumulate more data
 
 ### Prices not showing
 - **Cause:** Yahoo Finance API blocked or rate limited
@@ -686,20 +689,9 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 - **Type-Safe Sorting & Null Handling**: Fixed a critical crash where sorting float columns (like Yield and Amount) when `None` was present raised a `TypeError`. None values now cleanly fall back to the bottom of the table in both ascending and descending states.
 - **Inline SVG Favicon**: Replaced the missing `stock.png` link with a lightweight, inline SVG graph icon (📈).
 - **Background `/api/fetch` Endpoint**: Implemented a token-secured `/api/fetch` route that triggers the fetch script in the background of the Render server without timing out the browser request.
-- **NSE Cloud Blocking Analysis**: Confirmed that Render and GitHub Actions IPs are blocked directly by NSE's security shield (timeouts), making a **Residential Proxy** in `NSE_PROXY` a hard requirement for cloud fetches.
-- **Proxy Fallback List**: `NSE_PROXY` now accepts a comma-separated list of residential proxies. `fetcher.py` rotates through them on each retry attempt. Tested on 2026-07-20; **5 working proxies** found out of 588 tested.
-
-### Tested Residential Proxies (2026-07-20)
-| # | Proxy | Local health check | Notes |
-|---|-------|-------------------|-------|
-| 1 | `http://50.205.246.13:80` | dead from cloud | May only work from specific networks |
-| 2 | `http://13.202.63.200:3128` | dead from cloud | May only work from specific networks |
-
-### Proxy Configuration
-- **Local `.env`**: Set `NSE_PROXY` to a comma-separated list of working proxies
-- **GitHub Actions**: Uses `${{ secrets.NSE_PROXY }}` if set; otherwise no proxy is used
-- **Rotation**: On each fetch retry, `fetcher.py` rotates through the configured proxies
-- **Reliability note**: Free residential proxies frequently fail from cloud runners. If `NSE_PROXY` is empty or all proxies fail, the fetcher falls back to direct connection and `quick_build.py` may return empty data rather than blocking indefinitely.
+- **NSE Cloud Blocking Analysis**: Confirmed that some Render IPs can reach NSE homepage but date-filtered endpoints may hang. GitHub Actions IPs get 403. Direct connection works from Render for bare endpoints with ~20 item cap.
+- **Multi-Cycle Fetching**: Added `FETCH_CYCLES` support to run multiple fetch cycles per invocation, accumulating unique items across cycles to work around bare-endpoint caps.
+- **Recommended Cron Schedule**: 4x/day external cron hitting `/api/fetch` (8 AM, 12 PM, 4 PM, 8 PM IST) for gradual data accumulation.
 
 ---
 
