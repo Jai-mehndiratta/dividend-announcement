@@ -212,10 +212,17 @@ def _get_dividends_data(
     sort_col = valid_sorts.get(sort, "ex_date")
     reverse = order.lower() == "desc"
     
+    numeric_cols = {"current_market_price", "dividend_amount", "dividend_yield_pct"}
+    
     def sort_key(row):
         val = row.get(sort_col)
         if val is None:
-            return "" if isinstance(sort_col, str) else 0
+            if sort_col in numeric_cols:
+                return float('-inf') if reverse else float('inf')
+            else:
+                return "" if reverse else "zzzzzz"
+        if isinstance(val, str):
+            return val.lower()
         return val
 
     rows.sort(key=sort_key, reverse=reverse)
