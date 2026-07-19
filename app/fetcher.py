@@ -27,33 +27,39 @@ _HEADERS = {
 from urllib.parse import quote, urlparse, urlunparse
 
 def _safe_proxy_url(proxy_url: str) -> str:
-    if not proxy_url or proxy_url.strip() in ("", "***"):
+    if not proxy_url:
+        return ""
+    proxy_url = proxy_url.strip()
+    if "***" in proxy_url or not proxy_url:
         return ""
     try:
-        url_to_parse = proxy_url
-        if "://" not in proxy_url:
-            url_to_parse = "http://" + proxy_url
-        parsed = urlparse(url_to_parse)
-        if not parsed.hostname:
-            return ""
-        scheme = parsed.scheme or "http"
-        netloc = parsed.netloc
-        if "@" in netloc:
-            creds, host_port = netloc.rsplit("@", 1)
+        scheme = "http"
+        rest = proxy_url
+        if "://" in proxy_url:
+            scheme, rest = proxy_url.split("://", 1)
+            
+        if "@" in rest:
+            creds, host_part = rest.rsplit("@", 1)
             if ":" in creds:
                 user, passwd = creds.split(":", 1)
                 creds = f"{quote(user)}:{quote(passwd)}"
             else:
                 creds = quote(creds)
-            netloc = f"{creds}@{host_port}"
-        return urlunparse((
-            scheme,
-            netloc,
-            parsed.path,
-            parsed.params,
-            parsed.query,
-            parsed.fragment
-        ))
+            safe_rest = f"{creds}@{host_part}"
+        else:
+            host_part = rest
+            safe_rest = host_part
+            
+        if not host_part or "***" in host_part:
+            return ""
+            
+        if ":" in host_part:
+            _, port = host_part.rsplit(":", 1)
+            port = port.replace("]", "")
+            if not port.isdigit():
+                return ""
+                
+        return f"{scheme}://{safe_rest}"
     except Exception:
         return ""
 
