@@ -64,15 +64,27 @@ def _safe_proxy_url(proxy_url: str) -> str:
         return ""
 
 
-def _session() -> requests.Session:
+def _parse_proxy_list(proxy_env: str) -> list[str]:
+    if not proxy_env:
+        return []
+    proxies = []
+    for p in proxy_env.split(","):
+        p = p.strip()
+        safe = _safe_proxy_url(p)
+        if safe:
+            proxies.append(safe)
+    return proxies
+
+
+def _session(proxy_list: list[str] | None = None, attempt_index: int = 0) -> requests.Session:
     s = requests.Session(impersonate="chrome")
     s.headers.update(_HEADERS)
-    proxy_url = os.getenv("NSE_PROXY", "").strip()
-    safe_url = _safe_proxy_url(proxy_url)
-    if safe_url:
+    if proxy_list:
+        idx = attempt_index % len(proxy_list)
+        proxy_url = proxy_list[idx]
         s.proxies = {
-            "http": safe_url,
-            "https": safe_url,
+            "http": proxy_url,
+            "https": proxy_url,
         }
     else:
         s.proxies = {
@@ -99,9 +111,9 @@ def _date_window(days_back: int = 365, days_forward: int = 120) -> tuple[str, st
     )
 
 
-def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True):
+def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True, proxy_list: list[str] | None = None):
     for attempt in range(3):
-        s = _session()
+        s = _session(proxy_list=proxy_list, attempt_index=attempt)
         try:
             _warm_cookies(s)
             resp = s.get(url, timeout=timeout)
@@ -117,13 +129,19 @@ def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True):
     return None
 
 
+def _get_proxy_list() -> list[str]:
+    raw = os.getenv("NSE_PROXY", "").strip()
+    return _parse_proxy_list(raw)
+
+
 def fetch_corporate_actions() -> list[dict] | None:
     from_date, to_date = _date_window()
     url = (
         "https://www.nseindia.com/api/corporates-corporateActions"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    data = _fetch_url_with_retry(url)
+    proxy_list = _get_proxy_list()
+    data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
     if isinstance(data, dict) and isinstance(data.get("data"), list):
@@ -137,7 +155,8 @@ def fetch_announcements() -> list[dict] | None:
         "https://www.nseindia.com/api/corporate-announcements"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    data = _fetch_url_with_retry(url)
+    proxy_list = _get_proxy_list()
+    data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
     return None
@@ -152,7 +171,8 @@ def fetch_board_meetings() -> list[dict] | None:
         "https://www.nseindia.com/api/corporate-board-meetings"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    data = _fetch_url_with_retry(url)
+    proxy_list = _get_proxy_list()
+    data = _fetch_url_with_retry(url, proxy_list=proxy_list)
     if isinstance(data, list):
         return data
     return None
@@ -175,7 +195,8 @@ def fetch_fo_symbols() -> set[str] | None:
         f"https://nsearchives.nseindia.com/content/fo/"
         f"BhavCopy_NSE_FO_0_0_0_{date_str}_F_0000.csv.zip"
     )
-    content = _fetch_url_with_retry(url, is_json=False)
+    proxy_list = _get_proxy_list()
+    content = _fetch_url_with_retry(url, is_json=False, proxy_list=proxy_list)
     if not content:
         return None
 
@@ -258,12 +279,13 @@ def fetch_current_prices(symbols: list[str]) -> dict[str, float | None]:
 def _fetch_yahoo_prices(symbols: list[str]) -> dict[str, float | None]:
     """Fallback price fetcher using Yahoo Finance chart API."""
     result: dict[str, float | None] = {sym: None for sym in symbols}
+    proxy_list = _get_proxy_list()
     
     def fetch_single_price(sym: str) -> tuple[str, float | None]:
         url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS"
-        s = _session()
+        s = _session(proxy_list=proxy_list, attempt_index=0)
         try:
-            resp = _safe_get(s, url, timeout=10)
+            resp = s.get(url, timeout=10)
             if not resp or resp.status_code != 200:
                 return sym, None
             data = resp.json()

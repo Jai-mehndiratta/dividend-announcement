@@ -217,6 +217,7 @@ CREATE TABLE fo_symbols (
 |----------|----------|-------------|
 | `DATABASE_PATH` | No | Path to SQLite DB (default: `dividends.db`) |
 | `FETCH_TOKEN` | No | Token for manual fetch trigger (local only) |
+| `NSE_PROXY` | No | Comma-separated residential proxy URLs for NSE fetch (GitHub Actions / local). Example: `http://ip1:port1,http://ip2:port2` |
 
 **Note:** Angel One credentials were removed. The app no longer uses `ANGEL_API_KEY`, `ANGEL_CLIENT_ID`, `ANGEL_MPIN`, `ANGEL_TOTP_SECRET`, or `BROKER_CLIENT_TYPE`.
 
@@ -272,6 +273,7 @@ Create `.env` file:
 ```env
 FETCH_TOKEN=your-secure-token-here
 DATABASE_PATH=dividends.db
+NSE_PROXY=http://50.205.246.13:80,http://147.78.1.53:8081,http://15.235.193.159:10444,http://13.202.63.200:3128,http://107.181.139.61:3128
 ```
 
 **Note:** No Angel One credentials needed anymore.
@@ -321,6 +323,12 @@ This will:
 5. Force-add `dividends.db` to git
 6. Commit and push if changes exist
 
+### Proxy Fallback
+- `NSE_PROXY` env var accepts a **comma-separated list** of residential proxies
+- `fetcher.py` rotates through the list on each retry attempt (3 attempts × N proxies)
+- The workflow uses `${{ secrets.NSE_PROXY }}` if set, otherwise falls back to 5 tested working proxies
+- Current working proxies (tested 2026-07-20): `http://50.205.246.13:80,http://147.78.1.53:8081,http://15.235.193.159:10444,http://13.202.63.200:3128,http://107.181.139.61:3128`
+
 ### Secrets
 **Currently no secrets required** (Angel One secrets removed).
 
@@ -331,7 +339,7 @@ If you add any future secrets (e.g., for a paid data provider), add them in:
 - `GITHUB_TOKEN` has read-only permissions by default
 - The workflow uses `git add -f dividends.db` because it's in `.gitignore`
 - The commit message includes `[skip ci]` to prevent infinite workflow loops
-- If NSE is blocked from GitHub Actions IPs, the workflow will fail with timeouts
+- NSE proxy rotation is handled automatically in `fetcher.py`
 
 ---
 
@@ -653,6 +661,22 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 - **Inline SVG Favicon**: Replaced the missing `stock.png` link with a lightweight, inline SVG graph icon (📈).
 - **Background `/api/fetch` Endpoint**: Implemented a token-secured `/api/fetch` route that triggers the fetch script in the background of the Render server without timing out the browser request.
 - **NSE Cloud Blocking Analysis**: Confirmed that Render and GitHub Actions IPs are blocked directly by NSE's security shield (timeouts), making a **Residential Proxy** in `NSE_PROXY` a hard requirement for cloud fetches.
+- **Proxy Fallback List**: `NSE_PROXY` now accepts a comma-separated list of residential proxies. `fetcher.py` rotates through them on each retry attempt. Tested on 2026-07-20; **5 working proxies** found out of 588 tested.
+
+### Tested Working Residential Proxies (2026-07-20)
+| # | Proxy | Status |
+|---|-------|--------|
+| 1 | `http://50.205.246.13:80` | Working |
+| 2 | `http://147.78.1.53:8081` | Working |
+| 3 | `http://15.235.193.159:10444` | Working |
+| 4 | `http://13.202.63.200:3128` | Working |
+| 5 | `http://107.181.139.61:3128` | Working |
+
+### Proxy Configuration
+- **Local `.env`**: Set `NSE_PROXY` to a comma-separated list of working proxies
+- **GitHub Actions**: The workflow uses the `NSE_PROXY` secret, falling back to the tested list above if the secret is not set
+- **Rotation**: On each fetch retry (3 attempts), `fetcher.py` rotates to the next proxy in the list
+- **Preference**: GitHub Actions is now the primary deployment target (Render remains for hosting only)
 
 ---
 
