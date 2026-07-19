@@ -1,1 +1,1 @@
-"""Dividend Tracker — NSE upcoming dividends dashboard."""
+"""Dividend Tracker — FastAPI + Jinja2 + Tailwind CSS."""

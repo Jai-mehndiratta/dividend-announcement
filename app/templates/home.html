@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}NSE Market Tools — Home{% endblock %}
+
+{% block content %}
+<div class="text-center mb-10 mt-6">
+  <h1 class="text-3xl font-bold text-gray-800">NSE Market Tools</h1>
+  <p class="text-gray-500 mt-2">Automated market data from NSE — upcoming dividends with yield and ex-dates.</p>
+</div>
+<div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-3xl mx-auto">
+  <a href="/dividends"
+     class="group bg-white rounded-xl border shadow-sm hover:shadow-md hover:border-brand-500 transition p-6">
+    <div class="flex items-start justify-between mb-3">
+      <div class="w-10 h-10 bg-green-100 rounded-lg flex items-center justify-center">
+        <svg class="w-5 h-5 text-green-700" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+        </svg>
+      </div>
+      {% if stats.total > 0 %}
+      <span class="text-xs font-medium text-green-700 bg-green-50 px-2 py-0.5 rounded-full">{{ stats.active }} active</span>
+      {% endif %}
+    </div>
+    <h2 class="text-lg font-bold text-gray-800 group-hover:text-brand-600 transition">Dividends</h2>
+    <p class="text-sm text-gray-500 mt-1">Upcoming NSE dividend announcements with yield %, ex-dates, and F&O eligibility.</p>
+    <div class="flex items-center text-sm text-brand-600 font-medium mt-4 group-hover:underline">
+      View Dividends
+      <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/>
+      </svg>
+    </div>
+  </a>
+</div>
+{% endblock %}

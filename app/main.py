@@ -1,286 +1,357 @@
-"""Streamlit dashboard — NSE Dividend Tracker.
-
-Displays upcoming dividends in a clean table with filters.
-Auto-refreshes when new data is available.
-"""
+"""FastAPI application — NSE Dividend Tracker."""
 
 import os
 import time
-import json
-import sqlite3
+from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-import pandas as pd
-import streamlit as st
+from fastapi import FastAPI, HTTPException, Query, Request, BackgroundTasks
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 
-from app.database import (
-    get_connection, init_db, get_active_events, get_dashboard_stats,
-    get_last_updated, market_date_ist, auto_complete_events, insert_run_log,
-)
+from app import database as db
 from app.fetcher import fetch_all
 from app.processor import process_corporate_actions, process_announcements
 
+_TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+templates = Jinja2Templates(directory=str(_TEMPLATES_DIR))
 
-# ── Page config ──────────────────────────────────────────────────────────
+FETCH_TOKEN = os.getenv("FETCH_TOKEN", "change-me-to-a-random-string")
 
-st.set_page_config(
-    page_title="NSE Dividend Tracker",
-    page_icon="💹",
-    layout="wide",
-    initial_sidebar_state="expanded",
+
+def _verify_fetch_token(request: Request) -> None:
+    token = request.query_params.get("token", "")
+    if FETCH_TOKEN != "change-me-to-a-random-string" and token != FETCH_TOKEN:
+        raise HTTPException(status_code=403, detail="Invalid or missing token")
+
+
+def _now_ist() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(hours=5, minutes=30)
+
+
+def _run_fetch_job() -> None:
+    try:
+        start_time = time.time()
+        data = fetch_all()
+        ca_stats = process_corporate_actions(data.get("ca"), data.get("board_meetings"), data.get("fo_symbols"))
+        ann_stats = process_announcements(data.get("announcements"))
+        completed = db.auto_complete_events(db.market_date_ist())
+
+        # Fetch current prices for all active symbols using Angel One
+        symbols = db.get_all_active_symbols()
+        if symbols:
+            price_map = fetch_current_prices(symbols)
+            price_rows = [
+                {"symbol": sym, "date": db.market_date_ist(), "close_price": price}
+                for sym, price in price_map.items()
+                if price is not None
+            ]
+            if price_rows:
+                db.upsert_price_history(price_rows)
+                # Update dividend_events with latest price
+                for sym, price in price_map.items():
+                    if price is not None:
+                        db.execute(
+                            "UPDATE dividend_events SET current_market_price = ? WHERE company_id = (SELECT id FROM companies WHERE symbol = ?)",
+                            (price, sym),
+                        )
+
+        stats = {
+            **ca_stats,
+            **ann_stats,
+            "errors": 0,
+            "execution_time_s": round(time.time() - start_time, 1),
+        }
+        db.insert_run_log(stats)
+        print(f"[scheduler] Fetch complete: {stats}")
+    except Exception as exc:
+        print(f"[scheduler] Fetch failed: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_db()
+    yield
+
+
+app = FastAPI(
+    title="NSE Market Tools",
+    description="Dividends tracker — automated from NSE",
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
-# Custom CSS for cleaner look
-st.markdown("""
-<style>
-    .stDataFrame { width: 100%; }
-    .metric-card { background: #f8f9fa; padding: 12px; border-radius: 8px; }
-    h1 { color: #1a1a2e; }
-    .status-badge {
-        display: inline-block; padding: 2px 8px; border-radius: 4px;
-        font-size: 0.75rem; font-weight: 600; text-transform: uppercase;
-    }
-    .status-active { background: #d4edda; color: #155724; }
-    .status-completed { background: #d1ecf1; color: #0c5460; }
-    .status-updated { background: #fff3cd; color: #856404; }
-</style>
-""", unsafe_allow_html=True)
+_STATIC_DIR = Path(__file__).resolve().parent
+app.mount("/static", StaticFiles(directory=str(_STATIC_DIR)), name="static")
 
 
-# ── Sidebar controls ──────────────────────────────────────────────────────
-
-with st.sidebar:
-    st.header("⚙️ Controls")
-    if st.button("🔄 Fetch Latest Data", type="primary", use_container_width=True):
-        with st.spinner("Fetching from NSE..."):
-            _run_fetch()
-        st.success("Done! Refreshing...")
-        st.rerun()
-
-    st.divider()
-    st.markdown("**Auto-refresh**")
-    auto_refresh = st.checkbox("Enable auto-refresh", value=False)
-    refresh_interval = st.slider("Interval (minutes)", 5, 60, 15)
-
-    st.divider()
-    st.markdown("**Filters**")
-    search = st.text_input("Search symbol / company")
-    event_type_filter = st.multiselect(
-        "Dividend Type",
-        ["Interim", "Final", "Special", "Dividend"],
-        default=["Interim", "Final", "Special", "Dividend"],
-    )
-    status_filter = st.multiselect(
-        "Status",
-        ["Active", "Completed"],
-        default=["Active", "Completed"],
-    )
-    sort_by = st.selectbox(
-        "Sort by",
-        ["ex_date", "announcement_date", "dividend_amount", "company_name", "created_at"],
-        index=0,
-    )
-    sort_order = st.radio("Order", ["ASC", "DESC"], horizontal=True, index=0)
-
-
-# ── Data loading ──────────────────────────────────────────────────────────
-
-@st.cache_data(ttl=60, show_spinner=False)
-def load_events() -> pd.DataFrame:
-    conn = get_connection()
+def _format_price(val) -> str:
+    if val is None or val == "":
+        return "—"
     try:
-        today = market_date_ist()
-        where_clauses = []
-        params = []
+        return "₹" + f"{float(val):,.2f}"
+    except (ValueError, TypeError):
+        return str(val)
 
-        where_clauses.append("(de.ex_date IS NULL OR de.ex_date = '' OR de.ex_date >= ?)")
-        params.append(today)
 
-        if event_type_filter:
-            placeholders = ",".join("?" * len(event_type_filter))
-            where_clauses.append(f"de.event_type IN ({placeholders})")
-            params.extend(event_type_filter)
+def _format_yield(val) -> str:
+    if val is None or val == "":
+        return "—"
+    try:
+        return f"{float(val):.2f}%"
+    except (ValueError, TypeError):
+        return str(val)
 
-        if status_filter:
-            placeholders = ",".join("?" * len(status_filter))
-            where_clauses.append(f"de.status IN ({placeholders})")
-            params.extend(status_filter)
 
-        if search:
-            where_clauses.append("(c.symbol LIKE ? OR c.name LIKE ?)")
-            params.extend([f"%{search}%", f"%{search}%"])
+def _yield_color(val) -> str:
+    if val is None or val == "":
+        return "text-gray-400"
+    try:
+        v = float(val)
+    except (ValueError, TypeError):
+        return "text-gray-400"
+    if v >= 3:
+        return "text-green-600 font-semibold"
+    if v >= 2:
+        return "text-green-500"
+    if v >= 1:
+        return "text-yellow-500"
+    return "text-gray-500"
 
-        where = "WHERE " + " AND ".join(where_clauses)
-        order_dir = "DESC" if sort_order == "DESC" else "ASC"
 
-        valid_sorts = {
-            "ex_date": "de.ex_date", "announcement_date": "de.announcement_date",
-            "dividend_amount": "de.dividend_amount", "company_name": "c.name",
-            "created_at": "de.created_at",
-        }
-        db_sort = valid_sorts.get(sort_by, "de.ex_date")
+def _format_indian_date(val) -> str:
+    if not val:
+        return "—"
+    try:
+        parts = str(val).strip().split("-")
+        if len(parts) == 3 and len(parts[0]) == 4:
+            return f"{parts[2]}-{parts[1]}-{parts[0]}"
+    except Exception:
+        pass
+    return str(val)
 
-        if sort_by == "ex_date":
-            order_clause = (
-                f"ORDER BY CASE WHEN de.ex_date IS NULL OR de.ex_date = '' THEN 1 ELSE 0 END, "
-                f"de.ex_date {order_dir}"
-            )
-        else:
-            order_clause = f"ORDER BY {db_sort} {order_dir}"
 
-        query = f"""
-            SELECT de.*, c.symbol, c.name as company_name,
-                   (SELECT ph.close_price FROM price_history ph
-                    WHERE ph.symbol = c.symbol ORDER BY ph.date DESC LIMIT 1) as stock_price
-            FROM dividend_events de
-            JOIN companies c ON de.company_id = c.id
-            {where}
-            {order_clause}
-        """
-        rows = conn.execute(query, params).fetchall()
-        if not rows:
-            return pd.DataFrame()
+templates.env.filters["price"] = _format_price
+templates.env.filters["yield_pct"] = _format_yield
+templates.env.filters["yield_color"] = _yield_color
+templates.env.filters["indian_date"] = _format_indian_date
 
-        event_ids = [r["id"] for r in rows]
-        placeholders = ",".join("?" for _ in event_ids)
 
-        anns = conn.execute(
-            f"""SELECT * FROM (
-                SELECT *, ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY timestamp DESC) as rn
-                FROM announcements WHERE event_id IN ({placeholders})
-            ) WHERE rn <= 3 ORDER BY timestamp ASC""",
-            event_ids,
-        ).fetchall()
+@app.get("/", response_class=HTMLResponse)
+async def home(request: Request):
+    stats = db.get_dashboard_stats()
+    return templates.TemplateResponse(request, "home.html", {
+        "stats": stats,
+    })
 
-        timeline_map: dict[int, list] = {}
-        for a in anns:
-            eid = a["event_id"]
-            if eid not in timeline_map:
-                timeline_map[eid] = []
-            timeline_map[eid].append(dict(a))
 
-        result = []
+@app.get("/dividends", response_class=HTMLResponse)
+async def dividends_dashboard(
+    request: Request,
+    sort: str = Query("ex_date"),
+    order: str = Query("asc"),
+    fo_only: bool = Query(False),
+    search: str = Query(""),
+    min_yield: str = Query(""),
+    new_today: bool = Query(False),
+):
+    min_yield_val = float(min_yield) if min_yield else None
+    rows = db.get_active_events(
+        fo_only=fo_only,
+        include_incomplete=True,
+    )
+    if search:
+        rows = [r for r in rows if search.lower() in r.get("symbol", "").lower() or search.lower() in r.get("company_name", "").lower()]
+    if min_yield_val is not None:
+        filtered = []
         for r in rows:
-            ev = dict(r)
-            ev["timeline"] = timeline_map.get(ev["id"], [])
-            result.append(ev)
-
-        return pd.DataFrame(result)
-    finally:
-        conn.close()
-
-
-def _run_fetch() -> dict:
-    """Fetch and process data from NSE."""
-    start = time.time()
-    data = fetch_all()
-
-    ca_stats = process_corporate_actions(data.get("ca"), data.get("board_meetings"))
-    ann_stats = process_announcements(data.get("announcements"))
-
-    completed = auto_complete_events(market_date_ist())
-
-    stats = {
-        **ca_stats,
-        **ann_stats,
-        "errors": 0,
-        "execution_time_s": round(time.time() - start, 1),
+            price = r.get("current_market_price")
+            amt = r.get("dividend_amount")
+            if price and amt and price > 0:
+                yld = (amt / price) * 100
+                if yld >= min_yield_val:
+                    filtered.append(r)
+        rows = filtered
+    if new_today:
+        today = db.market_date_ist()
+        rows = [r for r in rows if r.get("first_seen") == today]
+    valid_sorts = {
+        "symbol": "symbol", "company_name": "company_name",
+        "current_market_price": "current_market_price",
+        "dividend_amount": "dividend_amount",
+        "dividend_yield_pct": "dividend_amount",
+        "ex_date": "ex_date",
+        "record_date": "record_date",
+        "announcement_date": "announcement_date",
+        "last_buy_date": "last_buy_date",
+        "availability_status": "availability_status",
+        "fo_eligible": "fo_eligible",
     }
-    insert_run_log(stats)
-    return stats
+    sort_col = valid_sorts.get(sort, "ex_date")
+    reverse = order.lower() == "desc"
+    if sort_col in ("ex_date", "announcement_date", "last_buy_date"):
+        rows.sort(key=lambda r: r.get(sort_col) or "", reverse=reverse)
+    elif sort_col == "dividend_amount":
+        rows.sort(key=lambda r: r.get("dividend_amount") or 0, reverse=reverse)
+    elif sort_col == "fo_eligible":
+        rows.sort(key=lambda r: r.get("fo_eligible") or 0, reverse=reverse)
+    else:
+        rows.sort(key=lambda r: str(r.get(sort_col, "")), reverse=reverse)
+    for r in rows:
+        price = r.get("current_market_price")
+        amt = r.get("dividend_amount")
+        r["dividend_yield_pct"] = round((amt / price) * 100, 2) if price and amt and price > 0 else None
+
+    company_ids = list({r["company_id"] for r in rows if r.get("company_id")})
+    ann_map = db.get_latest_announcement_by_company_ids(company_ids)
+    for r in rows:
+        ann = ann_map.get(r["company_id"], {})
+        r["attachment_file"] = ann.get("pdf_url", "")
+        r["attachment_text"] = ann.get("raw_text", "")
+        # Sync announcement_date to match the latest announcement being displayed
+        if ann.get("timestamp"):
+            r["announcement_date"] = ann["timestamp"].split(" ")[0]
+
+    # Also include companies with dividend announcements but no CA data yet
+    ann_only = db.get_announcement_only_companies(days_back=14)
+    existing_company_ids = {r["company_id"] for r in rows}
+    for ann in ann_only:
+        if ann["company_id"] not in existing_company_ids:
+            rows.append({
+                "symbol": ann.get("symbol", ""),
+                "company_name": ann.get("company_name", ""),
+                "event_type": "Dividend",
+                "announcement_date": ann.get("announcement_date", ""),
+                "attachment_file": ann.get("attachment_file", ""),
+                "attachment_text": ann.get("attachment_text", ""),
+                "dividend_amount": None,
+                "current_market_price": None,
+                "ex_date": None,
+                "record_date": None,
+                "dividend_yield_pct": None,
+                "fo_eligible": None,
+                "company_id": ann.get("company_id"),
+            })
+
+    symbols = [r["symbol"] for r in rows if r.get("symbol")]
+    price_map = db.get_latest_prices(symbols)
+    for r in rows:
+        r["current_market_price"] = price_map.get(r["symbol"])
+
+    stats = db.get_dashboard_stats()
+    last_updated = db.get_last_updated()
+    market_date = db.market_date_ist()
+    return templates.TemplateResponse(request, "dividends.html", {
+        "rows": rows,
+        "stats": stats,
+        "last_updated": last_updated,
+        "market_date": market_date,
+        "sort": sort,
+        "order": order,
+        "fo_only": fo_only,
+        "min_yield": min_yield_val,
+        "search": search,
+        "new_today": new_today,
+    })
 
 
-# ── Auto-refresh logic ────────────────────────────────────────────────────
+@app.get("/api/dividends")
+async def api_dividends(
+    sort: str = Query("ex_date"),
+    order: str = Query("asc"),
+    fo_only: bool = Query(False),
+    min_yield: str = Query(""),
+    search: str = Query(""),
+    new_today: bool = Query(False),
+):
+    min_yield_val = float(min_yield) if min_yield else None
+    rows = db.get_active_events(fo_only=fo_only, include_incomplete=True)
+    if search:
+        rows = [r for r in rows if search.lower() in r.get("symbol", "").lower() or search.lower() in r.get("company_name", "").lower()]
+    if new_today:
+        today = db.market_date_ist()
+        rows = [r for r in rows if r.get("first_seen") == today]
+    valid_sorts = {
+        "symbol": "symbol", "company_name": "company_name",
+        "current_market_price": "current_market_price",
+        "dividend_amount": "dividend_amount",
+        "ex_date": "ex_date",
+        "record_date": "record_date",
+        "announcement_date": "announcement_date",
+        "fo_eligible": "fo_eligible",
+    }
+    sort_col = valid_sorts.get(sort, "ex_date")
+    reverse = order.lower() == "desc"
+    if sort_col in ("ex_date", "announcement_date", "record_date"):
+        rows.sort(key=lambda r: r.get(sort_col) or "", reverse=reverse)
+    elif sort_col == "dividend_amount":
+        rows.sort(key=lambda r: r.get("dividend_amount") or 0, reverse=reverse)
+    elif sort_col == "fo_eligible":
+        rows.sort(key=lambda r: r.get("fo_eligible") or 0, reverse=reverse)
+    else:
+        rows.sort(key=lambda r: str(r.get(sort_col, "")), reverse=reverse)
+    for r in rows:
+        price = r.get("current_market_price")
+        amt = r.get("dividend_amount")
+        r["dividend_yield_pct"] = round((amt / price) * 100, 2) if price and amt and price > 0 else None
 
-if auto_refresh:
-    placeholder = st.empty()
-    with placeholder.container():
-        st.info(f"⏳ Auto-refresh enabled ({refresh_interval} min)")
-    time.sleep(5)
-    placeholder.empty()
+    company_ids = list({r["company_id"] for r in rows if r.get("company_id")})
+    ann_map = db.get_latest_announcement_by_company_ids(company_ids)
+    for r in rows:
+        ann = ann_map.get(r["company_id"], {})
+        r["attachment_file"] = ann.get("pdf_url", "")
+        r["attachment_text"] = ann.get("raw_text", "")
+        # Sync announcement_date to match the latest announcement being displayed
+        if ann.get("timestamp"):
+            r["announcement_date"] = ann["timestamp"].split(" ")[0]
 
+    # Also include companies with dividend announcements but no CA data yet
+    ann_only = db.get_announcement_only_companies(days_back=14)
+    existing_company_ids = {r["company_id"] for r in rows}
+    for ann in ann_only:
+        if ann["company_id"] not in existing_company_ids:
+            rows.append({
+                "symbol": ann.get("symbol", ""),
+                "company_name": ann.get("company_name", ""),
+                "event_type": "Dividend",
+                "announcement_date": ann.get("announcement_date", ""),
+                "attachment_file": ann.get("attachment_file", ""),
+                "attachment_text": ann.get("attachment_text", ""),
+                "dividend_amount": None,
+                "current_market_price": None,
+                "ex_date": None,
+                "record_date": None,
+                "dividend_yield_pct": None,
+                "fo_eligible": None,
+                "company_id": ann.get("company_id"),
+            })
 
-# ── Main dashboard ────────────────────────────────────────────────────────
+    symbols = [r["symbol"] for r in rows if r.get("symbol")]
+    price_map = db.get_latest_prices(symbols)
+    for r in rows:
+        r["current_market_price"] = price_map.get(r["symbol"])
 
-st.title("📊 NSE Dividend Tracker")
-
-stats = get_dashboard_stats()
-last_updated = get_last_updated()
-market_date = market_date_ist()
-
-col1, col2, col3, col4, col5 = st.columns(5)
-with col1:
-    st.metric("Total Events", stats["total"])
-with col2:
-    st.metric("Active", stats["active"])
-with col3:
-    st.metric("With Ex-Date", stats["with_ex"])
-with col4:
-    st.metric("New Today", stats["new_today"])
-with col5:
-    st.metric("Last Updated", last_updated[:16] if last_updated else "Never")
-
-st.caption(f"Market date (IST): {market_date}")
-
-df = load_events()
-
-if df.empty:
-    st.info("No dividend events found. Click 'Fetch Latest Data' to load from NSE.")
-else:
-    display_cols = ["symbol", "company_name", "event_type", "status",
-                    "dividend_amount", "ex_date", "record_date", "payment_date",
-                    "financial_year", "announcement_date"]
-
-    rename_map = {
-        "symbol": "Symbol",
-        "company_name": "Company",
-        "event_type": "Type",
-        "status": "Status",
-        "dividend_amount": "Amount (₹)",
-        "ex_date": "Ex-Date",
-        "record_date": "Record Date",
-        "payment_date": "Payment Date",
-        "financial_year": "FY",
-        "announcement_date": "Announced",
+    return {
+        "rows": rows,
+        "stats": db.get_dashboard_stats(),
+        "last_updated": db.get_last_updated(),
+        "market_date": db.market_date_ist(),
     }
 
-    display_df = df[display_cols].rename(columns=rename_map).copy()
 
-    def _fmt_status(val: str) -> str:
-        if val == "Active":
-            return '<span class="status-badge status-active">Active</span>'
-        if val == "Completed":
-            return '<span class="status-badge status-completed">Completed</span>'
-        return val
+@app.api_route("/fetch", methods=["GET", "POST"])
+async def trigger_fetch(request: Request, background_tasks: BackgroundTasks):
+    _verify_fetch_token(request)
+    background_tasks.add_task(_run_fetch_job)
+    return JSONResponse({
+        "status": "ok",
+        "message": "Fetch started in background.",
+    })
 
-    display_df["Status"] = display_df["Status"].apply(_fmt_status)
-    st.markdown(display_df.to_html(escape=False, index=False), unsafe_allow_html=True)
 
-    # Detail view
-    st.divider()
-    st.subheader("🔍 Event Details")
-    selected_symbol = st.selectbox("Select company to view details", ["-- Select --"] + sorted(df["symbol"].unique()))
-    if selected_symbol and selected_symbol != "-- Select --":
-        company_events = df[df["symbol"] == selected_symbol]
-        for _, ev in company_events.iterrows():
-            with st.expander(
-                f"{ev['company_name']} — {ev['event_type'] or 'Dividend'} "
-                f"| ₹{ev['dividend_amount'] or 'TBA'} | Ex: {ev['ex_date'] or 'TBA'}"
-            ):
-                col_a, col_b = st.columns(2)
-                with col_a:
-                    st.write(f"**Status:** {ev['status']}")
-                    st.write(f"**Financial Year:** {ev['financial_year'] or '—'}")
-                    st.write(f"**Dividend Amount:** ₹{ev['dividend_amount'] or 'TBA'}")
-                    st.write(f"**Record Date:** {ev['record_date'] or '—'}")
-                with col_b:
-                    st.write(f"**Ex-Date:** {ev['ex_date'] or '—'}")
-                    st.write(f"**Payment Date:** {ev['payment_date'] or '—'}")
-                    st.write(f"**AGM Date:** {ev['agm_date'] or '—'}")
-                    st.write(f"**Announced:** {ev['announcement_date'] or '—'}")
+@app.get("/api/health")
+async def health():
+    return {"status": "healthy", "dividend_count": db.get_event_count()}
 
-                if ev.get("timeline"):
-                    st.write("**📰 Linked Announcements:**")
-                    for ann in ev["timeline"]:
-                        st.caption(f"- {ann.get('timestamp', '')} — {ann.get('headline', '')}")

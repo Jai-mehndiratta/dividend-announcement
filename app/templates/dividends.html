@@ -1,0 +1,349 @@
+{% extends "base.html" %}
+{% block title %}Dividends — NSE{% endblock %}
+
+{% block head %}
+<style>
+  th.sortable { cursor: pointer; user-select: none; }
+  th.sortable:hover { background-color: #e2e8f0; }
+  th.sortable .arrow { opacity: 0.8; margin-left: 6px; font-size: 13px; color: #6b7280; }
+  th.sortable.active { background-color: #dbeafe; color: #1d4ed8; }
+  th.sortable.active .arrow { opacity: 1; font-weight: bold; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- Stats -->
+<div class="grid grid-cols-2 gap-3 mb-5" id="statsBar">
+  <div class="bg-white rounded-lg border p-3 shadow-sm">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">Upcoming Dividends</div>
+    <div class="text-2xl font-bold text-green-600" id="statTotal">{{ stats.active }}</div>
+  </div>
+  <div class="bg-white rounded-lg border p-3 shadow-sm">
+    <div class="text-xs text-gray-500 uppercase tracking-wide">F&O Eligible</div>
+    <div class="text-2xl font-bold text-blue-600" id="statFO">{{ stats.fo_count }}</div>
+  </div>
+</div>
+
+<div class="text-xs text-gray-400 mb-4" id="lastUpdated">{% if last_updated %}Last updated: {{ last_updated }} IST{% endif %}</div>
+
+<!-- Filters -->
+<div class="bg-white rounded-lg border p-3 mb-4 shadow-sm">
+  <form id="filterForm" class="flex flex-wrap gap-3 items-end" onsubmit="applyFilters(event)">
+    <div class="flex-1 min-w-[180px]">
+      <label class="block text-xs font-medium text-gray-500 mb-1">Search</label>
+      <input type="text" id="fSearch" value="{{ search }}" placeholder="Symbol or company…"
+             class="w-full border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+    </div>
+    <div class="w-24">
+      <label class="block text-xs font-medium text-gray-500 mb-1">Min Yield %</label>
+      <input type="number" id="fYield" value="{{ min_yield if min_yield else '' }}" step="0.1" min="0" placeholder="0"
+             class="w-full border border-gray-300 rounded-md px-3 py-1.5 text-sm focus:ring-2 focus:ring-brand-500 focus:border-brand-500 outline-none">
+    </div>
+    <div class="flex items-center mb-0.5">
+      <label class="inline-flex items-center gap-2 cursor-pointer select-none" id="foToggle">
+        <input type="checkbox" id="fFO" {% if fo_only %}checked{% endif %} class="hidden">
+        <span class="w-9 h-5 rounded-full relative transition bg-gray-300" id="foDot">
+          <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all"
+                id="foBall"
+                style="left: {{ '14px' if fo_only else '2px' }}"></span>
+        </span>
+        <span class="text-xs font-medium text-gray-500">F&O Only</span>
+      </label>
+    </div>
+    <div class="flex items-center mb-0.5">
+      <label class="inline-flex items-center gap-2 cursor-pointer select-none" id="newToggle">
+        <input type="checkbox" id="fNewToday" {% if new_today %}checked{% endif %} class="hidden">
+        <span class="w-9 h-5 rounded-full relative transition bg-gray-300" id="newDot">
+          <span class="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all"
+                id="newBall"
+                style="left: {{ '14px' if new_today else '2px' }}"></span>
+        </span>
+        <span class="text-xs font-medium text-gray-500">New Today</span>
+      </label>
+    </div>
+    <button type="submit" class="bg-brand-600 hover:bg-brand-700 text-white text-sm px-4 py-1.5 rounded-md font-medium transition">
+      Apply Filters
+    </button>
+    <a href="/dividends" class="text-sm text-gray-500 hover:text-gray-700 py-1.5" id="clearLink" style="display:{{ 'inline' if search or min_yield or fo_only or new_today else 'none' }}">Clear</a>
+  </form>
+</div>
+
+<!-- Table -->
+<div id="tableContainer">
+{% if rows %}
+<div class="bg-white rounded-lg border shadow-sm overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+      <tr>
+        <th class="px-3 py-2.5 whitespace-nowrap">#</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Company</th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Type</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">
+          Ann Date<span class="arrow">↕</span>
+        </th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Attachment</th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Attachment Text</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">
+          Amount<span class="arrow">↕</span>
+        </th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Price</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable active" data-sort="ex_date" onclick="sortBy('ex_date')">
+          Ex-Date<span class="arrow">↕ ▼</span>
+        </th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Rec Date</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">
+          Yield %<span class="arrow">↕</span>
+        </th>
+        <th class="px-3 py-2.5 whitespace-nowrap">F&O</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y" id="tableBody">
+      {% for r in rows %}
+      {% set yld = r.dividend_yield_pct %}
+      {% set price = r.current_market_price %}
+      {% set amt = r.dividend_amount %}
+      {% set yld_calc = (amt / price * 100) if price and amt and price > 0 else none %}
+      <tr class="hover:bg-gray-50">
+        <td class="px-3 py-2.5 text-xs text-gray-400">{{ loop.index }}</td>
+        <td class="px-3 py-2.5 font-mono font-medium text-brand-700">{{ r.symbol }}</td>
+        <td class="px-3 py-2.5 font-medium text-gray-800">{{ r.company_name }}</td>
+        <td class="px-3 py-2.5 text-xs">
+          {% if r.event_type == 'Interim' %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">Interim</span>
+          {% elif r.event_type == 'Final' %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">Final</span>
+          {% elif r.event_type == 'Special' %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800">Special</span>
+          {% else %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Dividend</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.announcement_date or "—" }}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap">
+          {% if r.attachment_file %}
+            <a href="{{ r.attachment_file }}" target="_blank" rel="noopener" class="text-brand-600 hover:underline text-xs">PDF</a>
+          {% else %}
+            <span class="text-gray-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2.5 text-xs text-gray-600" title="{{ r.attachment_text or '' }}">
+          {% if r.attachment_text %}
+            {{ r.attachment_text[:60] }}{% if r.attachment_text|length > 60 %}...{% endif %}
+          {% else %}
+            <span class="text-gray-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-2.5 text-right font-semibold text-green-700">{{ amt | price if amt else "—" }}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.current_market_price | price if r.current_market_price else "—" }}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.ex_date or "—" }}</td>
+        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.record_date or "—" }}</td>
+        <td class="px-3 py-2.5 text-right font-mono {{ yld_calc | yield_color }}">{{ yld_calc | yield_pct if yld_calc else "—" }}</td>
+        <td class="px-3 py-2.5 text-center">
+          {% if r.fo_eligible == 1 %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">F&O</span>
+          {% elif r.fo_eligible == 0 %}
+            <span class="text-gray-500 text-xs font-bold">No</span>
+          {% else %}
+            <span class="text-gray-400 font-medium">—</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="text-xs text-gray-400 mt-2 text-right" id="rowCount">{{ rows | length }} rows</div>
+{% else %}
+<div class="bg-white rounded-lg border p-12 text-center shadow-sm">
+  <p class="text-gray-500 font-medium">No upcoming dividends found</p>
+  <p class="text-gray-400 text-sm mt-1">Data updates automatically via fetch endpoint from NSE.</p>
+</div>
+{% endif %}
+</div>
+
+{% endblock %}
+
+{% block scripts %}
+<script>
+let currentSort = '{{ sort }}';
+let currentOrder = '{{ order }}';
+
+function fmtPrice(v) {
+  if (v == null || v === '') return '—';
+  return '₹' + Number(v).toLocaleString('en-IN', {minimumFractionDigits:2, maximumFractionDigits:2});
+}
+
+function fmtYield(v) {
+  if (v == null || v === '') return '—';
+  return Number(v).toFixed(2) + '%';
+}
+
+function yieldClass(v) {
+  if (v == null || v === '') return 'text-gray-400';
+  if (v >= 3) return 'text-green-600 font-semibold';
+  if (v >= 2) return 'text-green-500';
+  if (v >= 1) return 'text-yellow-500';
+  return 'text-gray-500';
+}
+
+function renderRow(r, i) {
+  let fo = '<span class="text-gray-400 font-medium">—</span>';
+  if (r.fo_eligible === 1) fo = '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">F&O</span>';
+  else if (r.fo_eligible === 0) fo = '<span class="text-gray-500 text-xs font-bold">No</span>';
+
+  const price = r.current_market_price;
+  const amt = r.dividend_amount;
+  const yld = (price && amt && price > 0) ? (amt / price * 100) : null;
+
+  const typeBadge = r.event_type === 'Interim'
+    ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">Interim</span>'
+    : r.event_type === 'Final'
+    ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">Final</span>'
+    : r.event_type === 'Special'
+    ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800">Special</span>'
+    : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Dividend</span>';
+
+  return `<tr class="hover:bg-gray-50">
+    <td class="px-3 py-2.5 text-xs text-gray-400">${i}</td>
+    <td class="px-3 py-2.5 font-mono font-medium text-brand-700">${r.symbol}</td>
+    <td class="px-3 py-2.5 font-medium text-gray-800">${r.company_name}</td>
+    <td class="px-3 py-2.5">${typeBadge}</td>
+    <td class="px-3 py-2.5 whitespace-nowrap">${r.announcement_date || '—'}</td>
+    <td class="px-3 py-2.5 whitespace-nowrap">
+      ${r.attachment_file ? `<a href="${r.attachment_file}" target="_blank" rel="noopener" class="text-brand-600 hover:underline text-xs">PDF</a>` : '<span class="text-gray-400">—</span>'}
+    </td>
+    <td class="px-3 py-2.5 text-xs text-gray-600" title="${r.attachment_text || ''}">
+      ${r.attachment_text ? r.attachment_text.substring(0, 60) + (r.attachment_text.length > 60 ? '...' : '') : '<span class="text-gray-400">—</span>'}
+    </td>
+    <td class="px-3 py-2.5 text-right font-semibold text-green-700">${fmtPrice(amt)}</td>
+    <td class="px-3 py-2.5 whitespace-nowrap">${fmtPrice(r.current_market_price)}</td>
+    <td class="px-3 py-2.5 whitespace-nowrap">${r.ex_date || '—'}</td>
+    <td class="px-3 py-2.5 whitespace-nowrap">${r.record_date || '—'}</td>
+    <td class="px-3 py-2.5 text-right font-mono ${yieldClass(yld)}">${fmtYield(yld)}</td>
+    <td class="px-3 py-2.5 text-center">${fo}</td>
+  </tr>`;
+}
+
+function updateArrows() {
+  document.querySelectorAll('th.sortable').forEach(th => {
+    const col = th.dataset.sort;
+    const arrow = th.querySelector('.arrow');
+    th.classList.remove('active');
+    if (arrow) arrow.innerHTML = '↕';
+    if (col === currentSort) {
+      th.classList.add('active');
+      if (arrow) arrow.innerHTML = '↕ ' + (currentOrder === 'asc' ? '▲' : '▼');
+    }
+  });
+}
+
+async function sortBy(col) {
+  if (col === currentSort) {
+    currentOrder = currentOrder === 'asc' ? 'desc' : 'asc';
+  } else {
+    currentSort = col;
+    currentOrder = 'desc';
+  }
+  await loadData();
+  updateArrows();
+}
+
+async function applyFilters(e) {
+  if (e) e.preventDefault();
+  await loadData();
+  const hasFilters = document.getElementById('fSearch').value || document.getElementById('fYield').value || document.getElementById('fFO').checked || document.getElementById('fNewToday').checked;
+  document.getElementById('clearLink').style.display = hasFilters ? 'inline' : 'none';
+  const foChecked = document.getElementById('fFO').checked;
+  document.getElementById('foBall').style.left = foChecked ? '14px' : '2px';
+  document.getElementById('foDot').className = 'w-9 h-5 rounded-full relative transition ' + (foChecked ? 'bg-brand-600' : 'bg-gray-300');
+  const newChecked = document.getElementById('fNewToday').checked;
+  document.getElementById('newBall').style.left = newChecked ? '14px' : '2px';
+  document.getElementById('newDot').className = 'w-9 h-5 rounded-full relative transition ' + (newChecked ? 'bg-green-500' : 'bg-gray-300');
+}
+
+async function loadData() {
+  const params = new URLSearchParams();
+  params.set('sort', currentSort);
+  params.set('order', currentOrder);
+  const search = document.getElementById('fSearch').value.trim();
+  const yieldVal = document.getElementById('fYield').value.trim();
+  const foOnly = document.getElementById('fFO').checked;
+  const newToday = document.getElementById('fNewToday').checked;
+  if (search) params.set('search', search);
+  if (yieldVal) params.set('min_yield', yieldVal);
+  if (foOnly) params.set('fo_only', '1');
+  if (newToday) params.set('new_today', '1');
+
+  try {
+    const resp = await fetch('/api/dividends?' + params.toString());
+    const data = await resp.json();
+    renderTable(data);
+  } catch(e) {
+    console.error('Failed to load data:', e);
+  }
+}
+
+function renderTable(data) {
+  document.getElementById('statTotal').textContent = data.stats.active;
+  document.getElementById('statFO').textContent = data.stats.fo_count;
+  document.getElementById('lastUpdated').textContent = data.last_updated ? 'Last updated: ' + data.last_updated + ' IST' : '';
+
+  if (data.rows.length === 0) {
+    document.getElementById('tableContainer').innerHTML = `<div class="bg-white rounded-lg border p-12 text-center shadow-sm">
+      <p class="text-gray-500 font-medium">No matching dividends</p>
+      <p class="text-gray-400 text-sm mt-1">Try adjusting your filters.</p>
+    </div>`;
+    return;
+  }
+
+  let html = `<div class="bg-white rounded-lg border shadow-sm overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+      <tr>
+        <th class="px-3 py-2.5 whitespace-nowrap">#</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Company</th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Type</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">Ann Date<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Attachment</th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Attachment Text</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">Amount<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap">Price</th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="ex_date" onclick="sortBy('ex_date')">Ex-Date<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="record_date" onclick="sortBy('record_date')">Rec Date<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">Yield %<span class="arrow">↕</span></th>
+        <th class="px-3 py-2.5 whitespace-nowrap">F&O</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y">`;
+
+  data.rows.forEach((r, i) => { html += renderRow(r, i + 1); });
+
+  html += `</tbody></table></div>
+  <div class="text-xs text-gray-400 mt-2 text-right">${data.rows.length} rows</div>`;
+
+  document.getElementById('tableContainer').innerHTML = html;
+  updateArrows();
+}
+
+updateArrows();
+
+let searchTimeout = null;
+document.getElementById('fSearch').addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(() => applyFilters(), 300);
+});
+document.getElementById('fYield').addEventListener('input', function() {
+  clearTimeout(searchTimeout);
+  searchTimeout = setTimeout(() => applyFilters(), 300);
+});
+document.getElementById('fFO').addEventListener('change', function() {
+  applyFilters();
+});
+document.getElementById('fNewToday').addEventListener('change', function() {
+  applyFilters();
+});
+</script>
+{% endblock %}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en" class="bg-gray-50">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}NSE Market Tools{% endblock %}</title>
+  <link rel="icon" href="/static/stock.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50:'#eff6ff', 100:'#dbeafe', 500:'#2563eb', 600:'#1d4ed8', 700:'#1e40af' }
+          }
+        }
+      }
+    }
+  </script>
+  {% block head %}{% endblock %}
+</head>
+<body class="min-h-screen bg-gray-50">
+  <nav class="bg-white border-b border-gray-200 shadow-sm sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center h-14 space-x-1">
+        <a href="/" class="flex items-center space-x-2 text-brand-700 font-bold text-lg mr-6">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"/>
+          </svg>
+          <span>NSE Market Tools</span>
+        </a>
+        <a href="/"
+           class="px-3 py-2 rounded-md text-sm font-medium transition
+                  {% if request.url.path == '/' %}bg-brand-50 text-brand-700{% else %}text-gray-600 hover:text-brand-600 hover:bg-gray-50{% endif %}">
+          Home
+        </a>
+        <a href="/dividends"
+           class="px-3 py-2 rounded-md text-sm font-medium transition
+                  {% if '/dividends' in request.url.path %}bg-brand-50 text-brand-700{% else %}text-gray-600 hover:text-brand-600 hover:bg-gray-50{% endif %}">
+          Dividends
+        </a>
+      </div>
+    </div>
+  </nav>
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="max-w-7xl mx-auto px-4 py-4 text-center text-xs text-gray-400">
+    NSE Market Tools · Data sourced from NSE India · Updates via fetch endpoint · Auto-fetch at 20:30 IST
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

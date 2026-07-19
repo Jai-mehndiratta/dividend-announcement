@@ -1,9 +1,29 @@
+# Environment variables
+.env
+
+# Python
 __pycache__/
 *.pyc
 *.pyo
-*.db
-.env
 .venv/
 venv/
-.streamlit/
-*.egg-info/
+.env.venv
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Logs
+*.log
+logs/

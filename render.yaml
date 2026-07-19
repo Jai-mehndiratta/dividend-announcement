@@ -3,9 +3,19 @@ services:
     name: dividend-tracker
     env: python
     buildCommand: pip install -r requirements.txt
-    startCommand: streamlit run app/main.py --server.port $PORT --server.address 0.0.0.0
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: DATABASE_PATH
         value: dividends.db
-      - key: POLL_INTERVAL
-        value: "600"
+      - key: FETCH_TOKEN
+        generateValue: true
+      - key: ANGEL_API_KEY
+        value: nG1fD3lq
+      - key: ANGEL_CLIENT_ID
+        value: AAAJ685007
+      - key: ANGEL_MPIN
+        value: 8935
+      - key: ANGEL_TOTP_SECRET
+        value: WFWIQBNJAFMPSWBGVN3Z54ANTI
+      - key: BROKER_CLIENT_TYPE
+        value: angel_one
