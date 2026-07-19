@@ -27,6 +27,8 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run fetch job
+        env:
+          NSE_PROXY: ${{ secrets.NSE_PROXY }}
         run: |
           python quick_build.py || echo "Warning: Fetch job failed, proceeding with cached database state."
 
