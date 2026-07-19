@@ -72,33 +72,34 @@
 <!-- Table -->
 <div id="tableContainer">
 {% if rows %}
-<div class="bg-white rounded-lg border shadow-sm overflow-x-auto">
-  <table class="w-full text-sm">
-    <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-      <tr>
-        <th class="px-3 py-2.5 whitespace-nowrap">#</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Company</th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Type</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">
-          Ann Date<span class="arrow">↕</span>
-        </th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Attachment</th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Attachment Text</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">
-          Amount<span class="arrow">↕</span>
-        </th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Price</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable active" data-sort="ex_date" onclick="sortBy('ex_date')">
-          Ex-Date<span class="arrow">↕ ▼</span>
-        </th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Rec Date</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">
-          Yield %<span class="arrow">↕</span>
-        </th>
-        <th class="px-3 py-2.5 whitespace-nowrap">F&O</th>
-      </tr>
-    </thead>
+<div class="bg-white rounded-lg border shadow-sm overflow-x-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm table-fixed">
+      <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+        <tr>
+          <th class="px-3 py-2.5 w-8">#</th>
+          <th class="px-3 py-2.5 w-24 sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5">Company</th>
+          <th class="px-3 py-2.5 w-20">Type</th>
+          <th class="px-3 py-2.5 w-24 sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">
+            Ann Date<span class="arrow">↕</span>
+          </th>
+          <th class="px-3 py-2.5 w-16">Attach</th>
+          <th class="px-3 py-2.5">Details</th>
+          <th class="px-3 py-2.5 w-20 text-right sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">
+            Amount<span class="arrow">↕</span>
+          </th>
+          <th class="px-3 py-2.5 w-24 text-right">Price</th>
+          <th class="px-3 py-2.5 w-24 sortable active" data-sort="ex_date" onclick="sortBy('ex_date')">
+            Ex-Date<span class="arrow">↕ ▼</span>
+          </th>
+          <th class="px-3 py-2.5 w-24">Rec Date</th>
+          <th class="px-3 py-2.5 w-16 text-right sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">
+            Yield<span class="arrow">↕</span>
+          </th>
+          <th class="px-3 py-2.5 w-16 text-center">F&O</th>
+        </tr>
+      </thead>
     <tbody class="divide-y" id="tableBody">
       {% for r in rows %}
       {% set yld = r.dividend_yield_pct %}
@@ -107,8 +108,8 @@
       {% set yld_calc = (amt / price * 100) if price and amt and price > 0 else none %}
       <tr class="hover:bg-gray-50">
         <td class="px-3 py-2.5 text-xs text-gray-400">{{ loop.index }}</td>
-        <td class="px-3 py-2.5 font-mono font-medium text-brand-700">{{ r.symbol }}</td>
-        <td class="px-3 py-2.5 font-medium text-gray-800">{{ r.company_name }}</td>
+        <td class="px-3 py-2.5 font-mono font-medium text-brand-700 truncate">{{ r.symbol }}</td>
+        <td class="px-3 py-2.5 font-medium text-gray-800 truncate" title="{{ r.company_name }}">{{ r.company_name }}</td>
         <td class="px-3 py-2.5 text-xs">
           {% if r.event_type == 'Interim' %}
             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">Interim</span>
@@ -117,10 +118,10 @@
           {% elif r.event_type == 'Special' %}
             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800">Special</span>
           {% else %}
-            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Dividend</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Div</span>
           {% endif %}
         </td>
-        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.announcement_date or "—" }}</td>
+        <td class="px-3 py-2.5 text-xs">{{ r.announcement_date or "—" }}</td>
         <td class="px-3 py-2.5 whitespace-nowrap">
           {% if r.attachment_file %}
             <a href="{{ r.attachment_file }}" target="_blank" rel="noopener" class="text-brand-600 hover:underline text-xs">PDF</a>
@@ -128,7 +129,7 @@
             <span class="text-gray-400">—</span>
           {% endif %}
         </td>
-        <td class="px-3 py-2.5 text-xs text-gray-600" title="{{ r.attachment_text or '' }}">
+        <td class="px-3 py-2.5 text-xs text-gray-600 truncate" title="{{ r.attachment_text or '' }}">
           {% if r.attachment_text %}
             {{ r.attachment_text[:60] }}{% if r.attachment_text|length > 60 %}...{% endif %}
           {% else %}
@@ -136,9 +137,9 @@
           {% endif %}
         </td>
         <td class="px-3 py-2.5 text-right font-semibold text-green-700">{{ amt | price if amt else "—" }}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.current_market_price | price if r.current_market_price else "—" }}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.ex_date or "—" }}</td>
-        <td class="px-3 py-2.5 whitespace-nowrap">{{ r.record_date or "—" }}</td>
+        <td class="px-3 py-2.5 text-right">{{ r.current_market_price | price if r.current_market_price else "—" }}</td>
+        <td class="px-3 py-2.5">{{ r.ex_date or "—" }}</td>
+        <td class="px-3 py-2.5">{{ r.record_date or "—" }}</td>
         <td class="px-3 py-2.5 text-right font-mono {{ yld_calc | yield_color }}">{{ yld_calc | yield_pct if yld_calc else "—" }}</td>
         <td class="px-3 py-2.5 text-center">
           {% if r.fo_eligible == 1 %}
