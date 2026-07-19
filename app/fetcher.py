@@ -62,7 +62,7 @@ def fetch_corporate_actions() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=30)
+        resp = s.get(url, timeout=60)
         if resp.status_code != 200:
             print(f"[fetcher] CA HTTP {resp.status_code}")
             return None
@@ -89,7 +89,7 @@ def fetch_announcements() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=30)
+        resp = s.get(url, timeout=60)
         if resp.status_code != 200:
             print(f"[fetcher] Announcements HTTP {resp.status_code}")
             return None
@@ -117,7 +117,7 @@ def fetch_board_meetings() -> list[dict] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=30)
+        resp = s.get(url, timeout=60)
         if resp.status_code != 200:
             print(f"[fetcher] Board meetings HTTP {resp.status_code}")
             return None
@@ -153,7 +153,7 @@ def fetch_fo_symbols() -> set[str] | None:
     s = _session()
     try:
         _warm_cookies(s)
-        resp = s.get(url, timeout=30)
+        resp = s.get(url, timeout=60)
         if resp.status_code != 200:
             print(f"[fetcher] F&O bhavcopy HTTP {resp.status_code}")
             return None
