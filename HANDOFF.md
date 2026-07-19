@@ -14,25 +14,17 @@ This project is an automated NSE dividend announcement tracker. It fetches corpo
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                     GitHub Actions                           │
-│  (Daily fetch at 20:30 IST / manual trigger)                 │
-│  - Runs quick_build.py                                       │
-│  - Fetches NSE corporate actions + announcements            │
-│  - Populates dividends.db                                    │
-│  - Commits dividends.db to repo                              │
-└──────────────────────┬──────────────────────────────────────┘
-                       │ git push
-                       ▼
-┌─────────────────────────────────────────────────────────────┐
 │                    Render Deployment                         │
-│  - Pulls latest code + dividends.db                         │
 │  - Serves FastAPI app on Render URL                         │
-│  - App reads from dividends.db (NO live NSE fetch)          │
-│  - Prices fetched on app startup from Yahoo Finance         │
+│  - Can also run fetch via /api/fetch endpoint (background)  │
+│  - Fetcher uses direct NSE connection (NOT blocked from Render)
+│  - Single persistent curl_cffi session per fetch cycle      │
 └─────────────────────────────────────────────────────────────┘
-```
 
-**Key Design Decision:** NSE API is blocked from cloud IPs (Render, GitHub Actions). The app fetches data **locally** (or via GitHub Actions from an allowed network) and commits the SQLite database. The web app is **read-only** — it never calls NSE directly.
+Optional: GitHub Actions daily fetch at 20:30 IST
+- Runs quick_build.py if NSE accessible from runner IPs
+- Commits dividends.db to repo
+```
 
 ---
 
@@ -184,7 +176,7 @@ CREATE TABLE fo_symbols (
 - **Board Meetings:** `https://www.nseindia.com/api/corporate-board-meetings`
 - **F&O Bhavcopy:** `https://nsearchives.nseindia.com/content/fo/BhavCopy_NSE_FO_0_0_0_{date}_F_0000.csv.zip`
 
-**Important:** NSE blocks requests from cloud IPs. The fetcher uses `curl_cffi` with Chrome impersonation, but it still times out from Render and GitHub Actions. **Data must be fetched from a local/non-cloud network.**
+**Important:** NSE blocks requests from some cloud IPs (GitHub Actions runners). Direct requests from **Render** work. The fetcher uses `curl_cffi` with Chrome impersonation, a **single persistent session** per `fetch_all()` call, and **small date windows** to avoid massive responses.
 
 ### Yahoo Finance
 - **URL:** `https://query1.finance.yahoo.com/v8/finance/chart/{SYMBOL}.NS`
@@ -216,8 +208,8 @@ CREATE TABLE fo_symbols (
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `DATABASE_PATH` | No | Path to SQLite DB (default: `dividends.db`) |
-| `FETCH_TOKEN` | No | Token for manual fetch trigger (local only) |
-| `NSE_PROXY` | No | Comma-separated residential proxy URLs for NSE fetch (GitHub Actions / local). Example: `http://ip1:port1,http://ip2:port2` |
+| `FETCH_TOKEN` | No | Token for manual fetch trigger via `/api/fetch` |
+| `NSE_PROXY` | No | Optional HTTP proxy URL for NSE fetch. Direct connection works from Render. |
 
 **Note:** Angel One credentials were removed. The app no longer uses `ANGEL_API_KEY`, `ANGEL_CLIENT_ID`, `ANGEL_MPIN`, `ANGEL_TOTP_SECRET`, or `BROKER_CLIENT_TYPE`.
 
@@ -529,6 +521,15 @@ git push
 - Detects dividend type: Interim, Final, Special
 - Updates existing events if data changes
 - Tracks field history in `field_history` table
+
+### Fetcher Implementation Details
+- **Single session:** `fetch_all()` creates one `curl_cffi` session, warms cookies once, reuses it for all 4 endpoints
+- **User-Agent rotation:** Random UA chosen from 5 Chrome/Firefox profiles per session
+- **Date windows:** Small windows prevent massive responses:
+  - Corporate actions: 90 days back, 30 days forward
+  - Announcements: 14 days back, 7 days forward (was 180+30 = 210 days)
+  - Board meetings: 90 days back, 90 days forward
+- **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from Render; GitHub Actions may need a proxy if IP is blocked.
 
 ### Announcement Processing
 - Filters 90,000+ announcements to ~3,600 dividend-related ones
