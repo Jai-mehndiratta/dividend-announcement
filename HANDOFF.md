@@ -17,14 +17,14 @@ This project is an automated NSE dividend announcement tracker. It fetches corpo
 │                    Render Deployment                         │
 │  - Serves FastAPI app on Render URL                         │
 │  - Primary data fetch via /api/fetch endpoint (background)  │
-│  - Direct NSE connection works from Render (not blocked)    │
+│  - Fetcher uses direct NSE connection (some Render IPs work, some don't)
 │  - Single persistent curl_cffi session per fetch cycle      │
-│  - Small date windows to avoid timeouts                     │
+│  - Small date windows + bare-endpoint fallback              │
 └─────────────────────────────────────────────────────────────┘
 
-GitHub Actions (optional fallback)
-- Daily fetch at 20:30 IST if NSE accessible from runner IPs
-- Some GitHub Actions IPs get 403 from NSE; Render fetch is preferred
+Data refresh:
+- Recommended: external cron hitting /api/fetch 4x/day
+- Fallback: GitHub Actions daily at 20:30 IST (may get 403 from NSE)
 ```
 
 ---
@@ -346,16 +346,31 @@ If you add any future secrets (e.g., for a paid data provider), add them in:
 ### Primary Data Fetch (Render)
 - **Method:** `GET /api/fetch?token=FETCH_TOKEN`
 - This triggers `quick_build.py` in the background on Render
-- Direct NSE connection works from Render (not blocked)
-- Fetcher uses single persistent session + small date windows = ~6-7s total
+- Fetcher uses single persistent session + small date windows + bare-endpoint fallback
 - Database is updated in-place on Render's filesystem
+
+### Recommended Cron Schedule
+Use an external cron service to hit `/api/fetch` throughout the day:
+
+| Time IST | Purpose |
+|----------|---------|
+| 8:00 AM | Catch overnight announcements |
+| 12:00 PM | Catch morning market announcements |
+| 4:00 PM | Catch post-market announcements |
+| 8:00 PM | Evening catch-up |
+
+**Setup options:**
+- **cron-job.org** (free): Add URL `https://dividend-announcement.onrender.com/api/fetch?token=sjksf727`
+- **GitHub Actions** (not recommended for NSE): runner IPs often get 403
+- **Render Cron Jobs**: check if available on your plan
 
 ### Environment Variables
 | Key | Value |
 |-----|-------|
 | `DATABASE_PATH` | `dividends.db` |
 | `FETCH_TOKEN` | Set a secure random string for `/api/fetch` access |
-| `NSE_PROXY` | Optional. Leave empty — direct connection works from Render. |
+| `FETCH_CYCLES` | Optional. Number of fetch cycles per invocation. Default: `1`. Use `2` or `3` to accumulate more data from bare-endpoint caps. |
+| `NSE_PROXY` | Optional. Leave empty unless you have a residential proxy that works from Render. |
 
 **No Angel One credentials needed.**
 
@@ -528,12 +543,17 @@ git push
 - Tracks field history in `field_history` table
 
 ### Fetcher Implementation Details
-- **Single session:** `fetch_all()` creates one `curl_cffi` session, warms cookies once, reuses it for all endpoints
+- **Single session per cycle:** `fetch_all()` creates one `curl_cffi` session per cycle, warms cookies, reuses it for all endpoints
+- **Multi-cycle support:** Set `FETCH_CYCLES` env var to run multiple fetch cycles per invocation. Each cycle uses a fresh session and accumulates unique items. Useful for working around bare-endpoint caps.
 - **User-Agent rotation:** Random UA chosen from 5 Chrome/Firefox profiles per session
 - **Connectivity probe:** Tests `nseindia.com` homepage first; if unreachable, all NSE fetches will fail
-- **Date windows:** Small windows are tried first, but on some Render IPs date-filtered endpoints hang
+- **Date windows:** Small windows prevent timeouts on some Render IPs:
+  - Corporate actions: 7 days back, 1 day forward
+  - Announcements: 1 day back, 0 days forward
+  - Board meetings: 3 days back, 1 day forward
+  - F&O bhavcopy: latest available trading day
 - **Fallback:** If date-filtered fetch times out, fetcher retries without date params (NSE returns ~20 items)
-- **Actual Render behavior:** Homepage works, date-filtered APIs may hang, bare APIs return ~20 items
+- **Actual Render behavior:** Homepage works, date-filtered APIs may hang on some IPs, bare APIs return ~20 items. The working bot on Render gets fuller data because its specific IP doesn't trigger the date-param hang.
 - **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from most Render IPs; some may need a proxy.
 
 ### Announcement Processing

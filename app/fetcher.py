@@ -262,43 +262,61 @@ def _bhavcopy_date() -> datetime:
     return d
 
 
-def fetch_all() -> dict:
+def fetch_all(fetch_cycles: int = 1) -> dict:
     proxy_url = _get_proxy()
     print(f"[fetcher] Creating persistent NSE session (proxy={'yes' if proxy_url else 'direct'})")
-    session = _create_session(proxy_url=proxy_url)
 
-    try:
-        print("[fetcher] Probing NSE connectivity from this environment...")
-        probe = _fetch_with_retry(session, "https://www.nseindia.com/", timeout=15, is_json=False)
-        if probe is None:
-            print("[fetcher] WARNING: Cannot reach nseindia.com from this environment. All NSE fetches will likely fail.")
-        else:
+    all_ca: list[dict] = []
+    all_ann: list[dict] = []
+    all_bm: list[dict] = []
+    seen_ca_ids: set[str] = set()
+    seen_ann_ids: set[str] = set()
+    seen_bm_ids: set[str] = set()
+
+    for cycle in range(fetch_cycles):
+        print(f"[fetcher] === Fetch cycle {cycle+1}/{fetch_cycles} ===")
+        session = _create_session(proxy_url=proxy_url)
+        try:
+            probe = _fetch_with_retry(session, "https://www.nseindia.com/", timeout=15, is_json=False)
+            if probe is None:
+                print("[fetcher] WARNING: Cannot reach nseindia.com from this environment. Skipping cycle.")
+                continue
             print(f"[fetcher] NSE homepage reachable ({len(probe)} bytes). Session warmed.")
 
-        print("[fetcher] Fetching corporate actions...")
-        ca = fetch_corporate_actions(session)
-        print(f"[fetcher] CA: {len(ca) if ca else 0} events")
+            ca = fetch_corporate_actions(session) or []
+            ann = fetch_announcements(session) or []
+            bm = fetch_board_meetings(session) or []
+            fo = fetch_fo_symbols(session) or set()
 
-        print("[fetcher] Fetching announcements...")
-        announcements = fetch_announcements(session)
-        print(f"[fetcher] Announcements: {len(announcements) if announcements else 0}")
+            for item in ca:
+                item_id = item.get("symbol", "") + item.get("exDate", "") + item.get("subject", "")
+                if item_id not in seen_ca_ids:
+                    seen_ca_ids.add(item_id)
+                    all_ca.append(item)
 
-        print("[fetcher] Fetching board meetings...")
-        board_meetings = fetch_board_meetings(session)
-        print(f"[fetcher] Board meetings: {len(board_meetings) if board_meetings else 0}")
+            for item in ann:
+                item_id = item.get("symbol", "") + item.get("an_dt", "") + item.get("attchmntFile", "")
+                if item_id not in seen_ann_ids:
+                    seen_ann_ids.add(item_id)
+                    all_ann.append(item)
 
-        print("[fetcher] Fetching F&O symbols...")
-        fo_symbols = fetch_fo_symbols(session)
-        print(f"[fetcher] F&O symbols: {len(fo_symbols) if fo_symbols else 0}")
+            for item in bm:
+                item_id = item.get("symbol", "") + item.get("bm_date", "")
+                if item_id not in seen_bm_ids:
+                    seen_bm_ids.add(item_id)
+                    all_bm.append(item)
 
-        return {
-            "ca": ca if ca is not None else [],
-            "announcements": announcements if announcements is not None else [],
-            "board_meetings": board_meetings if board_meetings is not None else [],
-            "fo_symbols": fo_symbols if fo_symbols is not None else set(),
-        }
-    finally:
-        session.close()
+            print(f"[fetcher] Cycle {cycle+1} accumulated: CA={len(all_ca)}, Ann={len(all_ann)}, BM={len(all_bm)}, FO={len(fo)}")
+        finally:
+            session.close()
+
+    print(f"[fetcher] Final totals: CA={len(all_ca)}, Announcements={len(all_ann)}, Board meetings={len(all_bm)}")
+    return {
+        "ca": all_ca,
+        "announcements": all_ann,
+        "board_meetings": all_bm,
+        "fo_symbols": fetch_fo_symbols(_create_session(proxy_url=proxy_url)) or set(),
+    }
 
 
 def fetch_current_prices(symbols: list[str]) -> dict[str, float | None]:

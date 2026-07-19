@@ -1,6 +1,7 @@
 """One-time database builder — processes all dividend announcements."""
 import sys
 import time
+import os
 
 sys.path.insert(0, ".")
 from dotenv import load_dotenv
@@ -14,9 +15,10 @@ from app.processor import process_corporate_actions, process_announcements
 
 def main():
     init_db()
-    print("Fetching from NSE...")
+    fetch_cycles = int(os.getenv("FETCH_CYCLES", "1"))
+    print(f"Fetching from NSE... (cycles={fetch_cycles})")
     start = time.time()
-    data = fetch_all()
+    data = fetch_all(fetch_cycles=fetch_cycles)
     ca_stats = process_corporate_actions(data.get("ca"), data.get("board_meetings"), data.get("fo_symbols"))
     ann_stats = process_announcements(data.get("announcements"))
     from app.database import auto_complete_events, insert_run_log, market_date_ist
