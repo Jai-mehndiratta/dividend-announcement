@@ -528,15 +528,13 @@ git push
 - Tracks field history in `field_history` table
 
 ### Fetcher Implementation Details
-- **Single session:** `fetch_all()` creates one `curl_cffi` session, warms cookies once, reuses it for all 4 endpoints
+- **Single session:** `fetch_all()` creates one `curl_cffi` session, warms cookies once, reuses it for all endpoints
 - **User-Agent rotation:** Random UA chosen from 5 Chrome/Firefox profiles per session
-- **Date windows:** Small windows prevent massive responses and timeouts from Render:
-  - Corporate actions: 7 days back, 1 day forward
-  - Announcements: 1 day back, 0 days forward
-  - Board meetings: 3 days back, 1 day forward
-  - F&O bhavcopy: latest available trading day
-- **Fallback:** If date-filtered fetch times out, fetcher retries without date params (returns up to 20 items)
-- **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from Render; GitHub Actions may need a proxy if IP is blocked.
+- **Connectivity probe:** Tests `nseindia.com` homepage first; if unreachable, all NSE fetches will fail
+- **Date windows:** Small windows are tried first, but on some Render IPs date-filtered endpoints hang
+- **Fallback:** If date-filtered fetch times out, fetcher retries without date params (NSE returns ~20 items)
+- **Actual Render behavior:** Homepage works, date-filtered APIs may hang, bare APIs return ~20 items
+- **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from most Render IPs; some may need a proxy.
 
 ### Announcement Processing
 - Filters 90,000+ announcements to ~3,600 dividend-related ones
