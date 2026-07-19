@@ -27,11 +27,16 @@ _HEADERS = {
 def _session() -> requests.Session:
     s = requests.Session(impersonate="chrome")
     s.headers.update(_HEADERS)
-    proxy_url = os.getenv("NSE_PROXY")
+    proxy_url = os.getenv("NSE_PROXY", "").strip()
     if proxy_url:
         s.proxies = {
             "http": proxy_url,
             "https": proxy_url,
+        }
+    else:
+        s.proxies = {
+            "http": "",
+            "https": "",
         }
     return s
 
