@@ -211,6 +211,8 @@ async def dividends_dashboard(
     for r in rows:
         r["current_market_price"] = price_map.get(r["symbol"])
 
+    _backfill_missing_prices(rows)
+
     stats = db.get_dashboard_stats()
     last_updated = db.get_last_updated()
     market_date = db.market_date_ist()
@@ -226,6 +228,22 @@ async def dividends_dashboard(
         "search": search,
         "new_today": new_today,
     })
+
+
+def _backfill_missing_prices(rows: list[dict]) -> None:
+    """Backfill prices for announcement-only rows from Yahoo Finance."""
+    missing_symbols = [r["symbol"] for r in rows if r.get("symbol") and not r.get("current_market_price")]
+    if not missing_symbols:
+        return
+    try:
+        from app.fetcher import _fetch_yahoo_prices
+        extra_prices = _fetch_yahoo_prices(missing_symbols)
+        for r in rows:
+            sym = r.get("symbol")
+            if sym in extra_prices and extra_prices[sym] is not None:
+                r["current_market_price"] = extra_prices[sym]
+    except Exception as exc:
+        print(f"[main] Yahoo Finance backfill failed: {exc}")
 
 
 @app.get("/api/dividends")
@@ -303,6 +321,8 @@ async def api_dividends(
     price_map = db.get_latest_prices(symbols)
     for r in rows:
         r["current_market_price"] = price_map.get(r["symbol"])
+
+    _backfill_missing_prices(rows)
 
     return {
         "rows": rows,
