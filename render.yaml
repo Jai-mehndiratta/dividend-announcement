@@ -8,4 +8,4 @@ services:
       - key: DATABASE_PATH
         value: dividends.db
       - key: FETCH_TOKEN
-        generateValue: true
+        value: sjksf#727
