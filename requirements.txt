@@ -1,0 +1,4 @@
+streamlit
+curl_cffi
+pandas
+python-dotenv
