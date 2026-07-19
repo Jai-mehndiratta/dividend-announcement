@@ -118,74 +118,27 @@ async def home(request: Request):
     })
 
 
-@app.get("/dividends", response_class=HTMLResponse)
-async def dividends_dashboard(
-    request: Request,
-    sort: str = Query("ex_date"),
-    order: str = Query("asc"),
-    fo_only: bool = Query(False),
-    search: str = Query(""),
-    min_yield: str = Query(""),
-    new_today: bool = Query(False),
-):
+def _get_dividends_data(
+    sort: str = "ex_date",
+    order: str = "asc",
+    fo_only: bool = False,
+    search: str = "",
+    min_yield: str = "",
+    new_today: bool = False,
+) -> list[dict]:
     min_yield_val = float(min_yield) if min_yield else None
-    rows = db.get_active_events(
-        fo_only=fo_only,
-        include_incomplete=True,
-    )
-    if search:
-        rows = [r for r in rows if search.lower() in r.get("symbol", "").lower() or search.lower() in r.get("company_name", "").lower()]
-    if min_yield_val is not None:
-        filtered = []
-        for r in rows:
-            price = r.get("current_market_price")
-            amt = r.get("dividend_amount")
-            if price and amt and price > 0:
-                yld = (amt / price) * 100
-                if yld >= min_yield_val:
-                    filtered.append(r)
-        rows = filtered
-    if new_today:
-        today = db.market_date_ist()
-        rows = [r for r in rows if r.get("first_seen") == today]
-    valid_sorts = {
-        "symbol": "symbol", "company_name": "company_name",
-        "current_market_price": "current_market_price",
-        "dividend_amount": "dividend_amount",
-        "dividend_yield_pct": "dividend_amount",
-        "ex_date": "ex_date",
-        "record_date": "record_date",
-        "announcement_date": "announcement_date",
-        "last_buy_date": "last_buy_date",
-        "availability_status": "availability_status",
-        "fo_eligible": "fo_eligible",
-    }
-    sort_col = valid_sorts.get(sort, "ex_date")
-    reverse = order.lower() == "desc"
-    if sort_col in ("ex_date", "announcement_date", "last_buy_date"):
-        rows.sort(key=lambda r: r.get(sort_col) or "", reverse=reverse)
-    elif sort_col == "dividend_amount":
-        rows.sort(key=lambda r: r.get("dividend_amount") or 0, reverse=reverse)
-    elif sort_col == "fo_eligible":
-        rows.sort(key=lambda r: r.get("fo_eligible") or 0, reverse=reverse)
-    else:
-        rows.sort(key=lambda r: str(r.get(sort_col, "")), reverse=reverse)
-    for r in rows:
-        price = r.get("current_market_price")
-        amt = r.get("dividend_amount")
-        r["dividend_yield_pct"] = round((amt / price) * 100, 2) if price and amt and price > 0 else None
-
+    
+    rows = db.get_active_events(fo_only=fo_only, include_incomplete=True)
+    
     company_ids = list({r["company_id"] for r in rows if r.get("company_id")})
     ann_map = db.get_latest_announcement_by_company_ids(company_ids)
     for r in rows:
         ann = ann_map.get(r["company_id"], {})
         r["attachment_file"] = ann.get("pdf_url", "")
         r["attachment_text"] = ann.get("raw_text", "")
-        # Sync announcement_date to match the latest announcement being displayed
         if ann.get("timestamp"):
             r["announcement_date"] = ann["timestamp"].split(" ")[0]
 
-    # Also include companies with dividend announcements but no CA data yet
     ann_only = db.get_announcement_only_companies(days_back=14)
     existing_company_ids = {r["company_id"] for r in rows}
     for ann in ann_only:
@@ -204,7 +157,15 @@ async def dividends_dashboard(
                 "dividend_yield_pct": None,
                 "fo_eligible": None,
                 "company_id": ann.get("company_id"),
+                "first_seen": ann.get("created_at", "").split("T")[0] if ann.get("created_at") else "",
             })
+
+    if fo_only:
+        fo_symbols = db.get_fo_symbols()
+        rows = [r for r in rows if r.get("fo_eligible") == 1 or r.get("symbol").upper() in fo_symbols]
+        for r in rows:
+            if r.get("fo_eligible") is None:
+                r["fo_eligible"] = 1
 
     symbols = [r["symbol"] for r in rows if r.get("symbol")]
     price_map = db.get_latest_prices(symbols)
@@ -213,9 +174,57 @@ async def dividends_dashboard(
 
     _backfill_missing_prices(rows)
 
+    for r in rows:
+        price = r.get("current_market_price")
+        amt = r.get("dividend_amount")
+        r["dividend_yield_pct"] = round((amt / price) * 100, 2) if price and amt and price > 0 else None
+
+    if search:
+        rows = [r for r in rows if search.lower() in r.get("symbol", "").lower() or search.lower() in r.get("company_name", "").lower()]
+    if min_yield_val is not None:
+        rows = [r for r in rows if r.get("dividend_yield_pct") is not None and r.get("dividend_yield_pct") >= min_yield_val]
+    if new_today:
+        today = db.market_date_ist()
+        rows = [r for r in rows if r.get("first_seen") == today]
+
+    valid_sorts = {
+        "symbol": "symbol", "company_name": "company_name",
+        "current_market_price": "current_market_price",
+        "dividend_amount": "dividend_amount",
+        "dividend_yield_pct": "dividend_yield_pct",
+        "ex_date": "ex_date",
+        "record_date": "record_date",
+        "announcement_date": "announcement_date",
+        "fo_eligible": "fo_eligible",
+    }
+    sort_col = valid_sorts.get(sort, "ex_date")
+    reverse = order.lower() == "desc"
+    
+    def sort_key(row):
+        val = row.get(sort_col)
+        if val is None:
+            return "" if isinstance(sort_col, str) else 0
+        return val
+
+    rows.sort(key=sort_key, reverse=reverse)
+    return rows
+
+
+@app.get("/dividends", response_class=HTMLResponse)
+async def dividends_dashboard(
+    request: Request,
+    sort: str = Query("ex_date"),
+    order: str = Query("asc"),
+    fo_only: bool = Query(False),
+    search: str = Query(""),
+    min_yield: str = Query(""),
+    new_today: bool = Query(False),
+):
+    rows = _get_dividends_data(sort, order, fo_only, search, min_yield, new_today)
     stats = db.get_dashboard_stats()
     last_updated = db.get_last_updated()
     market_date = db.market_date_ist()
+    min_yield_val = float(min_yield) if min_yield else None
     return templates.TemplateResponse(request, "dividends.html", {
         "rows": rows,
         "stats": stats,
@@ -242,6 +251,26 @@ def _backfill_missing_prices(rows: list[dict]) -> None:
             sym = r.get("symbol")
             if sym in extra_prices and extra_prices[sym] is not None:
                 r["current_market_price"] = extra_prices[sym]
+        
+        today = db.market_date_ist()
+        price_rows = [
+            {"symbol": sym, "date": today, "close_price": price}
+            for sym, price in extra_prices.items()
+            if price is not None
+        ]
+        if price_rows:
+            db.upsert_price_history(price_rows)
+            conn = db.get_connection()
+            try:
+                for sym, price in extra_prices.items():
+                    if price is not None:
+                        conn.execute(
+                            "UPDATE dividend_events SET current_market_price = ? WHERE company_id = (SELECT id FROM companies WHERE symbol = ?)",
+                            (price, sym),
+                        )
+                conn.commit()
+            finally:
+                conn.close()
     except Exception as exc:
         print(f"[main] Yahoo Finance backfill failed: {exc}")
 
@@ -255,75 +284,7 @@ async def api_dividends(
     search: str = Query(""),
     new_today: bool = Query(False),
 ):
-    min_yield_val = float(min_yield) if min_yield else None
-    rows = db.get_active_events(fo_only=fo_only, include_incomplete=True)
-    if search:
-        rows = [r for r in rows if search.lower() in r.get("symbol", "").lower() or search.lower() in r.get("company_name", "").lower()]
-    if new_today:
-        today = db.market_date_ist()
-        rows = [r for r in rows if r.get("first_seen") == today]
-    valid_sorts = {
-        "symbol": "symbol", "company_name": "company_name",
-        "current_market_price": "current_market_price",
-        "dividend_amount": "dividend_amount",
-        "ex_date": "ex_date",
-        "record_date": "record_date",
-        "announcement_date": "announcement_date",
-        "fo_eligible": "fo_eligible",
-    }
-    sort_col = valid_sorts.get(sort, "ex_date")
-    reverse = order.lower() == "desc"
-    if sort_col in ("ex_date", "announcement_date", "record_date"):
-        rows.sort(key=lambda r: r.get(sort_col) or "", reverse=reverse)
-    elif sort_col == "dividend_amount":
-        rows.sort(key=lambda r: r.get("dividend_amount") or 0, reverse=reverse)
-    elif sort_col == "fo_eligible":
-        rows.sort(key=lambda r: r.get("fo_eligible") or 0, reverse=reverse)
-    else:
-        rows.sort(key=lambda r: str(r.get(sort_col, "")), reverse=reverse)
-    for r in rows:
-        price = r.get("current_market_price")
-        amt = r.get("dividend_amount")
-        r["dividend_yield_pct"] = round((amt / price) * 100, 2) if price and amt and price > 0 else None
-
-    company_ids = list({r["company_id"] for r in rows if r.get("company_id")})
-    ann_map = db.get_latest_announcement_by_company_ids(company_ids)
-    for r in rows:
-        ann = ann_map.get(r["company_id"], {})
-        r["attachment_file"] = ann.get("pdf_url", "")
-        r["attachment_text"] = ann.get("raw_text", "")
-        # Sync announcement_date to match the latest announcement being displayed
-        if ann.get("timestamp"):
-            r["announcement_date"] = ann["timestamp"].split(" ")[0]
-
-    # Also include companies with dividend announcements but no CA data yet
-    ann_only = db.get_announcement_only_companies(days_back=14)
-    existing_company_ids = {r["company_id"] for r in rows}
-    for ann in ann_only:
-        if ann["company_id"] not in existing_company_ids:
-            rows.append({
-                "symbol": ann.get("symbol", ""),
-                "company_name": ann.get("company_name", ""),
-                "event_type": "Dividend",
-                "announcement_date": ann.get("announcement_date", ""),
-                "attachment_file": ann.get("attachment_file", ""),
-                "attachment_text": ann.get("attachment_text", ""),
-                "dividend_amount": None,
-                "current_market_price": None,
-                "ex_date": None,
-                "record_date": None,
-                "dividend_yield_pct": None,
-                "fo_eligible": None,
-                "company_id": ann.get("company_id"),
-            })
-
-    symbols = [r["symbol"] for r in rows if r.get("symbol")]
-    price_map = db.get_latest_prices(symbols)
-    for r in rows:
-        r["current_market_price"] = price_map.get(r["symbol"])
-
-    _backfill_missing_prices(rows)
-
+    rows = _get_dividends_data(sort, order, fo_only, search, min_yield, new_today)
     return {
         "rows": rows,
         "stats": db.get_dashboard_stats(),
@@ -335,4 +296,3 @@ async def api_dividends(
 @app.get("/api/health")
 async def health():
     return {"status": "healthy", "dividend_count": db.get_event_count()}
-

@@ -109,7 +109,12 @@
       <tr class="hover:bg-gray-50">
         <td class="px-3 py-2.5 text-xs text-gray-400">{{ loop.index }}</td>
         <td class="px-3 py-2.5 font-mono font-medium text-brand-700 truncate">{{ r.symbol }}</td>
-        <td class="px-3 py-2.5 font-medium text-gray-800 truncate" title="{{ r.company_name }}">{{ r.company_name }}</td>
+        <td class="px-3 py-2.5 font-medium text-gray-800 truncate" title="{{ r.company_name }}">
+          {% if r.first_seen == market_date %}
+            <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-800 animate-pulse mr-1">NEW</span>
+          {% endif %}
+          {{ r.company_name }}
+        </td>
         <td class="px-3 py-2.5 text-xs">
           {% if r.event_type == 'Interim' %}
             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800">Interim</span>
@@ -170,6 +175,7 @@
 <script>
 let currentSort = '{{ sort }}';
 let currentOrder = '{{ order }}';
+const marketDate = '{{ market_date }}';
 
 function fmtPrice(v) {
   if (v == null || v === '') return '—';
@@ -204,24 +210,29 @@ function renderRow(r, i) {
     ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-800">Final</span>'
     : r.event_type === 'Special'
     ? '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-800">Special</span>'
-    : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Dividend</span>';
+    : '<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-gray-100 text-gray-800">Div</span>';
+
+  const isNew = r.first_seen === marketDate;
+  const newBadge = isNew
+    ? '<span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-green-100 text-green-800 animate-pulse mr-1">NEW</span>'
+    : '';
 
   return `<tr class="hover:bg-gray-50">
     <td class="px-3 py-2.5 text-xs text-gray-400">${i}</td>
-    <td class="px-3 py-2.5 font-mono font-medium text-brand-700">${r.symbol}</td>
-    <td class="px-3 py-2.5 font-medium text-gray-800">${r.company_name}</td>
-    <td class="px-3 py-2.5">${typeBadge}</td>
-    <td class="px-3 py-2.5 whitespace-nowrap">${r.announcement_date || '—'}</td>
+    <td class="px-3 py-2.5 font-mono font-medium text-brand-700 truncate">${r.symbol}</td>
+    <td class="px-3 py-2.5 font-medium text-gray-800 truncate" title="${r.company_name}">${newBadge}${r.company_name}</td>
+    <td class="px-3 py-2.5 text-xs">${typeBadge}</td>
+    <td class="px-3 py-2.5 text-xs">${r.announcement_date || '—'}</td>
     <td class="px-3 py-2.5 whitespace-nowrap">
       ${r.attachment_file ? `<a href="${r.attachment_file}" target="_blank" rel="noopener" class="text-brand-600 hover:underline text-xs">PDF</a>` : '<span class="text-gray-400">—</span>'}
     </td>
-    <td class="px-3 py-2.5 text-xs text-gray-600" title="${r.attachment_text || ''}">
+    <td class="px-3 py-2.5 text-xs text-gray-600 truncate" title="${r.attachment_text || ''}">
       ${r.attachment_text ? r.attachment_text.substring(0, 60) + (r.attachment_text.length > 60 ? '...' : '') : '<span class="text-gray-400">—</span>'}
     </td>
     <td class="px-3 py-2.5 text-right font-semibold text-green-700">${fmtPrice(amt)}</td>
-    <td class="px-3 py-2.5 whitespace-nowrap">${fmtPrice(r.current_market_price)}</td>
-    <td class="px-3 py-2.5 whitespace-nowrap">${r.ex_date || '—'}</td>
-    <td class="px-3 py-2.5 whitespace-nowrap">${r.record_date || '—'}</td>
+    <td class="px-3 py-2.5 text-right">${fmtPrice(r.current_market_price)}</td>
+    <td class="px-3 py-2.5">${r.ex_date || '—'}</td>
+    <td class="px-3 py-2.5">${r.record_date || '—'}</td>
     <td class="px-3 py-2.5 text-right font-mono ${yieldClass(yld)}">${fmtYield(yld)}</td>
     <td class="px-3 py-2.5 text-center">${fo}</td>
   </tr>`;
@@ -299,30 +310,31 @@ function renderTable(data) {
     return;
   }
 
-  let html = `<div class="bg-white rounded-lg border shadow-sm overflow-x-auto">
-  <table class="w-full text-sm">
-    <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
-      <tr>
-        <th class="px-3 py-2.5 whitespace-nowrap">#</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Company</th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Type</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">Ann Date<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Attachment</th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Attachment Text</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">Amount<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap">Price</th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="ex_date" onclick="sortBy('ex_date')">Ex-Date<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="record_date" onclick="sortBy('record_date')">Rec Date<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">Yield %<span class="arrow">↕</span></th>
-        <th class="px-3 py-2.5 whitespace-nowrap">F&O</th>
-      </tr>
-    </thead>
-    <tbody class="divide-y">`;
+  let html = `<div class="bg-white rounded-lg border shadow-sm overflow-x-hidden">
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm table-fixed">
+      <thead class="bg-gray-50 border-b text-left text-xs font-semibold text-gray-600 uppercase tracking-wider">
+        <tr>
+          <th class="px-3 py-2.5 w-8">#</th>
+          <th class="px-3 py-2.5 w-24 sortable" data-sort="symbol" onclick="sortBy('symbol')">Symbol<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5">Company</th>
+          <th class="px-3 py-2.5 w-20">Type</th>
+          <th class="px-3 py-2.5 w-24 sortable" data-sort="announcement_date" onclick="sortBy('announcement_date')">Ann Date<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5 w-16">Attach</th>
+          <th class="px-3 py-2.5">Details</th>
+          <th class="px-3 py-2.5 w-20 text-right sortable" data-sort="dividend_amount" onclick="sortBy('dividend_amount')">Amount<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5 w-24 text-right">Price</th>
+          <th class="px-3 py-2.5 w-24 sortable" data-sort="ex_date" onclick="sortBy('ex_date')">Ex-Date<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5 w-24">Rec Date</th>
+          <th class="px-3 py-2.5 w-16 text-right sortable" data-sort="dividend_yield_pct" onclick="sortBy('dividend_yield_pct')">Yield<span class="arrow">↕</span></th>
+          <th class="px-3 py-2.5 w-16 text-center">F&O</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y">`;
 
   data.rows.forEach((r, i) => { html += renderRow(r, i + 1); });
 
-  html += `</tbody></table></div>
+  html += `</tbody></table></div></div>
   <div class="text-xs text-gray-400 mt-2 text-right">${data.rows.length} rows</div>`;
 
   document.getElementById('tableContainer').innerHTML = html;

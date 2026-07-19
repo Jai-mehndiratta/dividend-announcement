@@ -242,26 +242,36 @@ def fetch_current_prices(symbols: list[str]) -> dict[str, float | None]:
 def _fetch_yahoo_prices(symbols: list[str]) -> dict[str, float | None]:
     """Fallback price fetcher using Yahoo Finance chart API."""
     result: dict[str, float | None] = {sym: None for sym in symbols}
-    s = _session()
-    try:
-        for sym in symbols:
-            url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS"
-            resp = _safe_get(s, url, timeout=15)
+    
+    def fetch_single_price(sym: str) -> tuple[str, float | None]:
+        url = f"https://query1.finance.yahoo.com/v8/finance/chart/{sym}.NS"
+        s = _session()
+        try:
+            resp = _safe_get(s, url, timeout=10)
             if not resp or resp.status_code != 200:
-                continue
+                return sym, None
             data = resp.json()
             chart_result = data.get("chart", {}).get("result")
             if not chart_result or not isinstance(chart_result, list):
-                continue
+                return sym, None
             meta = chart_result[0].get("meta", {})
             price = meta.get("regularMarketPrice")
             if price is not None:
-                try:
-                    result[sym] = float(price)
-                except (ValueError, TypeError):
-                    pass
+                return sym, float(price)
+        except Exception:
+            pass
+        finally:
+            s.close()
+        return sym, None
+
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    try:
+        with ThreadPoolExecutor(max_workers=20) as executor:
+            futures = [executor.submit(fetch_single_price, sym) for sym in symbols]
+            for future in as_completed(futures):
+                sym, price = future.result()
+                if price is not None:
+                    result[sym] = price
     except Exception as exc:
         print(f"[fetcher] Yahoo Finance request failed: {exc}")
-    finally:
-        s.close()
     return result

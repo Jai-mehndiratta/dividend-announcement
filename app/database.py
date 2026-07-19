@@ -375,7 +375,8 @@ def get_announcement_only_companies(days_back: int = 14) -> list[dict]:
             SELECT a.company_id, c.symbol, c.name as company_name,
                    a.timestamp as announcement_date,
                    a.pdf_url as attachment_file,
-                   a.raw_text as attachment_text
+                   a.raw_text as attachment_text,
+                   a.created_at
             FROM announcements a
             JOIN companies c ON a.company_id = c.id
             LEFT JOIN dividend_events de ON de.company_id = a.company_id
@@ -577,7 +578,29 @@ def get_all_active_symbols() -> list[str]:
                AND c.symbol IS NOT NULL
                AND c.symbol != ''"""
         ).fetchall()
-        return [r["symbol"] for r in rows]
+        symbols = [r["symbol"] for r in rows]
+
+        # Add symbols for announcement-only companies
+        from app.processor import _parse_date, _today_ist
+        cutoff = _today_ist() - timedelta(days=14)
+        ann_rows = conn.execute(
+            """
+            SELECT DISTINCT c.symbol, a.timestamp as announcement_date
+            FROM announcements a
+            JOIN companies c ON a.company_id = c.id
+            LEFT JOIN dividend_events de ON de.company_id = a.company_id
+                AND de.status = 'Active'
+                AND (de.dividend_amount IS NOT NULL OR de.ex_date IS NOT NULL AND de.ex_date != '')
+            WHERE de.id IS NULL
+            """
+        ).fetchall()
+        for r in ann_rows:
+            ts = _parse_date(str(r["announcement_date"]).split(" ")[0])
+            if ts and ts >= cutoff:
+                sym = r["symbol"]
+                if sym and sym not in symbols:
+                    symbols.append(sym)
+        return symbols
     finally:
         conn.close()
 

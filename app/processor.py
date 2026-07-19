@@ -284,9 +284,31 @@ def _contains_any(text: str, phrases: list[str]) -> bool:
 
 
 def _is_genuine_dividend_announcement(a: dict) -> bool:
+    symbol = (a.get("symbol") or "").strip().upper()
     headline = (a.get("desc") or "").strip()
     attachment = (a.get("attchmntText") or "").strip()
     combined = f"{headline} {attachment}"
+
+    # If the company has an active dividend event, be lenient: accept if it mentions "dividend"
+    from app.database import get_connection
+    has_active_event = False
+    conn = get_connection()
+    try:
+        row = conn.execute(
+            """SELECT 1 FROM dividend_events de
+               JOIN companies c ON de.company_id = c.id
+               WHERE c.symbol = ? AND de.status = 'Active' LIMIT 1""",
+            (symbol,)
+        ).fetchone()
+        if row:
+            has_active_event = True
+    except Exception:
+        pass
+    finally:
+        conn.close()
+
+    if has_active_event and "dividend" in combined.lower():
+        return True
 
     has_blocked = _contains_any(combined, _BLOCK_PHRASES)
     has_strong_genuine = _contains_any(combined, _GENUINE_DIVIDEND_SIGNALS)

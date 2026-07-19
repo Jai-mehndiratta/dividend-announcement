@@ -9,6 +9,8 @@ on:
 jobs:
   fetch-and-update:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -26,7 +28,7 @@ jobs:
 
       - name: Run fetch job
         run: |
-          python quick_build.py
+          python quick_build.py || echo "Warning: Fetch job failed, proceeding with cached database state."
 
       - name: Commit and push database
         run: |
