@@ -114,16 +114,18 @@ def _date_window(days_back: int = 365, days_forward: int = 120) -> tuple[str, st
 def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True, proxy_list: list[str] | None = None):
     for attempt in range(3):
         s = _session(proxy_list=proxy_list, attempt_index=attempt)
+        proxy_url = s.proxies.get("http", "") if s.proxies else ""
         try:
             _warm_cookies(s)
+            print(f"[fetcher] Attempt {attempt+1} to {url.split('?')[0]} using proxy {proxy_url or 'direct'}")
             resp = s.get(url, timeout=timeout)
             if resp and resp.status_code == 200:
                 return resp.json() if is_json else resp.content
             else:
                 code = resp.status_code if resp else "No response"
-                print(f"[fetcher] Attempt {attempt+1} to {url} failed with status {code}")
+                print(f"[fetcher] Attempt {attempt+1} to {url.split('?')[0]} failed with status {code}")
         except Exception as exc:
-            print(f"[fetcher] Attempt {attempt+1} to {url} exception: {exc}")
+            print(f"[fetcher] Attempt {attempt+1} to {url.split('?')[0]} exception: {exc}")
         finally:
             s.close()
     return None
@@ -131,7 +133,9 @@ def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True, pro
 
 def _get_proxy_list() -> list[str]:
     raw = os.getenv("NSE_PROXY", "").strip()
-    return _parse_proxy_list(raw)
+    proxies = _parse_proxy_list(raw)
+    print(f"[fetcher] Loaded {len(proxies)} NSE proxies from NSE_PROXY")
+    return proxies
 
 
 def fetch_corporate_actions() -> list[dict] | None:

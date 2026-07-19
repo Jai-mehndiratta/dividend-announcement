@@ -28,7 +28,7 @@ jobs:
 
       - name: Run fetch job
         env:
-          NSE_PROXY: ${{ secrets.NSE_PROXY || 'http://50.205.246.13:80,http://147.78.1.53:8081,http://15.235.193.159:10444,http://13.202.63.200:3128,http://107.181.139.61:3128' }}
+          NSE_PROXY: ${{ secrets.NSE_PROXY || 'http://50.205.246.13:80,http://13.202.63.200:3128' }}
         run: |
           python quick_build.py || echo "Warning: Fetch job failed, proceeding with cached database state."
 

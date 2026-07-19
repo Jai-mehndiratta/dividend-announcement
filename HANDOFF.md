@@ -273,7 +273,7 @@ Create `.env` file:
 ```env
 FETCH_TOKEN=your-secure-token-here
 DATABASE_PATH=dividends.db
-NSE_PROXY=http://50.205.246.13:80,http://147.78.1.53:8081,http://15.235.193.159:10444,http://13.202.63.200:3128,http://107.181.139.61:3128
+NSE_PROXY=http://50.205.246.13:80,http://13.202.63.200:3128
 ```
 
 **Note:** No Angel One credentials needed anymore.
@@ -327,7 +327,7 @@ This will:
 - `NSE_PROXY` env var accepts a **comma-separated list** of residential proxies
 - `fetcher.py` rotates through the list on each retry attempt (3 attempts × N proxies)
 - The workflow uses `${{ secrets.NSE_PROXY }}` if set, otherwise falls back to 5 tested working proxies
-- Current working proxies (tested 2026-07-20): `http://50.205.246.13:80,http://147.78.1.53:8081,http://15.235.193.159:10444,http://13.202.63.200:3128,http://107.181.139.61:3128`
+- Current working proxies (tested 2026-07-20): `http://50.205.246.13:80,http://13.202.63.200:3128`
 
 ### Secrets
 **Currently no secrets required** (Angel One secrets removed).
@@ -667,10 +667,7 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 | # | Proxy | Status |
 |---|-------|--------|
 | 1 | `http://50.205.246.13:80` | Working |
-| 2 | `http://147.78.1.53:8081` | Working |
-| 3 | `http://15.235.193.159:10444` | Working |
-| 4 | `http://13.202.63.200:3128` | Working |
-| 5 | `http://107.181.139.61:3128` | Working |
+| 2 | `http://13.202.63.200:3128` | Working |
 
 ### Proxy Configuration
 - **Local `.env`**: Set `NSE_PROXY` to a comma-separated list of working proxies
