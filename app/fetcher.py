@@ -11,7 +11,7 @@ from curl_cffi import requests
 
 _CHROME_UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 )
 
 _HEADERS = {
@@ -24,7 +24,7 @@ _HEADERS = {
 
 
 def _session() -> requests.Session:
-    s = requests.Session(impersonate="chrome120")
+    s = requests.Session(impersonate="chrome")
     s.headers.update(_HEADERS)
     return s
 
