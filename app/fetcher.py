@@ -24,14 +24,38 @@ _HEADERS = {
 }
 
 
+from urllib.parse import quote
+
+def _safe_proxy_url(proxy_url: str) -> str:
+    if not proxy_url:
+        return ""
+    try:
+        scheme = "http"
+        url_part = proxy_url
+        if "://" in proxy_url:
+            scheme, url_part = proxy_url.split("://", 1)
+        if "@" in url_part:
+            creds, host_port = url_part.rsplit("@", 1)
+            if ":" in creds:
+                user, passwd = creds.split(":", 1)
+                creds = f"{quote(user)}:{quote(passwd)}"
+            else:
+                creds = quote(creds)
+            return f"{scheme}://{creds}@{host_port}"
+    except Exception:
+        pass
+    return proxy_url
+
+
 def _session() -> requests.Session:
     s = requests.Session(impersonate="chrome")
     s.headers.update(_HEADERS)
     proxy_url = os.getenv("NSE_PROXY", "").strip()
     if proxy_url:
+        safe_url = _safe_proxy_url(proxy_url)
         s.proxies = {
-            "http": proxy_url,
-            "https": proxy_url,
+            "http": safe_url,
+            "https": safe_url,
         }
     else:
         s.proxies = {
