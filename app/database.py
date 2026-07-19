@@ -508,7 +508,14 @@ def get_last_updated() -> str:
         row = conn.execute(
             "SELECT updated_at FROM dividend_events ORDER BY id DESC LIMIT 1"
         ).fetchone()
-        return row["updated_at"] if row else ""
+        if not row or not row["updated_at"]:
+            return ""
+        try:
+            # Parse the ISO datetime string
+            dt = datetime.fromisoformat(row["updated_at"])
+            return dt.strftime("%d-%b-%Y %I:%M %p")
+        except Exception:
+            return row["updated_at"]
     finally:
         conn.close()
 
