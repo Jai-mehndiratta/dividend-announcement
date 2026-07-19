@@ -118,6 +118,18 @@ async def home(request: Request):
     })
 
 
+def _datetime_str_to_market_date(iso_str: str) -> str:
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        if dt.hour < 20 or (dt.hour == 20 and dt.minute < 30):
+            dt -= timedelta(days=1)
+        return dt.strftime("%Y-%m-%d")
+    except Exception:
+        return iso_str.split("T")[0]
+
+
 def _get_dividends_data(
     sort: str = "ex_date",
     order: str = "asc",
@@ -157,7 +169,7 @@ def _get_dividends_data(
                 "dividend_yield_pct": None,
                 "fo_eligible": None,
                 "company_id": ann.get("company_id"),
-                "first_seen": ann.get("created_at", "").split("T")[0] if ann.get("created_at") else "",
+                "first_seen": _datetime_str_to_market_date(ann.get("created_at")),
             })
 
     if fo_only:

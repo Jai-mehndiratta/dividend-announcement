@@ -13,21 +13,32 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-_CHROME_UA = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
-)
+import random
 
-_HEADERS = {
-    "User-Agent": _CHROME_UA,
+_USER_AGENTS = [
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/123.0",
+]
+
+_HEADERS_TEMPLATE = {
     "Accept": "application/json, text/plain, */*",
     "Accept-Language": "en-US,en;q=0.9",
+    "Referer": "https://www.nseindia.com/",
+    "Origin": "https://www.nseindia.com",
+    "Sec-Fetch-Site": "same-origin",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Dest": "empty",
 }
 
 
 def _session() -> requests.Session:
     s = requests.Session(impersonate="chrome")
-    s.headers.update(_HEADERS)
+    headers = _HEADERS_TEMPLATE.copy()
+    headers["User-Agent"] = random.choice(_USER_AGENTS)
+    s.headers.update(headers)
     proxy_url = os.getenv("NSE_PROXY")
     if proxy_url:
         s.proxies = {
@@ -54,12 +65,22 @@ def _date_window(days_back: int = 365, days_forward: int = 120) -> tuple[str, st
     )
 
 
-def _safe_get(session: requests.Session, url: str, timeout: int = 60):
-    try:
-        return session.get(url, timeout=timeout)
-    except Exception as exc:
-        print(f"[fetcher] request failed: {exc}")
-        return None
+def _fetch_url_with_retry(url: str, timeout: int = 60, is_json: bool = True):
+    for attempt in range(3):
+        s = _session()
+        try:
+            _warm_cookies(s)
+            resp = s.get(url, timeout=timeout)
+            if resp and resp.status_code == 200:
+                return resp.json() if is_json else resp.content
+            else:
+                code = resp.status_code if resp else "No response"
+                print(f"[fetcher] Attempt {attempt+1} to {url} failed with status {code}")
+        except Exception as exc:
+            print(f"[fetcher] Attempt {attempt+1} to {url} exception: {exc}")
+        finally:
+            s.close()
+    return None
 
 
 def fetch_corporate_actions() -> list[dict] | None:
@@ -68,19 +89,7 @@ def fetch_corporate_actions() -> list[dict] | None:
         "https://www.nseindia.com/api/corporates-corporateActions"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    s = _session()
-    try:
-        _warm_cookies(s)
-        resp = _safe_get(s, url)
-        if not resp or resp.status_code != 200:
-            return None
-        data = resp.json()
-    except Exception as exc:
-        print(f"[fetcher] CA request failed: {exc}")
-        return None
-    finally:
-        s.close()
-
+    data = _fetch_url_with_retry(url)
     if isinstance(data, list):
         return data
     if isinstance(data, dict) and isinstance(data.get("data"), list):
@@ -94,19 +103,7 @@ def fetch_announcements() -> list[dict] | None:
         "https://www.nseindia.com/api/corporate-announcements"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    s = _session()
-    try:
-        _warm_cookies(s)
-        resp = _safe_get(s, url)
-        if not resp or resp.status_code != 200:
-            return None
-        data = resp.json()
-    except Exception as exc:
-        print(f"[fetcher] Announcements request failed: {exc}")
-        return None
-    finally:
-        s.close()
-
+    data = _fetch_url_with_retry(url)
     if isinstance(data, list):
         return data
     return None
@@ -121,19 +118,7 @@ def fetch_board_meetings() -> list[dict] | None:
         "https://www.nseindia.com/api/corporate-board-meetings"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
     )
-    s = _session()
-    try:
-        _warm_cookies(s)
-        resp = _safe_get(s, url)
-        if not resp or resp.status_code != 200:
-            return None
-        data = resp.json()
-    except Exception as exc:
-        print(f"[fetcher] Board meetings request failed: {exc}")
-        return None
-    finally:
-        s.close()
-
+    data = _fetch_url_with_retry(url)
     if isinstance(data, list):
         return data
     return None
@@ -156,18 +141,9 @@ def fetch_fo_symbols() -> set[str] | None:
         f"https://nsearchives.nseindia.com/content/fo/"
         f"BhavCopy_NSE_FO_0_0_0_{date_str}_F_0000.csv.zip"
     )
-    s = _session()
-    try:
-        _warm_cookies(s)
-        resp = _safe_get(s, url)
-        if not resp or resp.status_code != 200:
-            return None
-        content = resp.content
-    except Exception as exc:
-        print(f"[fetcher] F&O bhavcopy request failed: {exc}")
+    content = _fetch_url_with_retry(url, is_json=False)
+    if not content:
         return None
-    finally:
-        s.close()
 
     fo_set = set()
     index_pattern = re.compile(
