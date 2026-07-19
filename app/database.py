@@ -511,7 +511,11 @@ def get_last_updated() -> str:
         if row and row["run_time"]:
             try:
                 dt = datetime.fromisoformat(row["run_time"])
-                return dt.strftime("%d-%b-%Y %I:%M %p")
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                ist_offset = timezone(timedelta(hours=5, minutes=30))
+                dt_ist = dt.astimezone(ist_offset)
+                return dt_ist.strftime("%d-%b-%Y %I:%M %p")
             except Exception:
                 return row["run_time"]
                 
@@ -522,7 +526,11 @@ def get_last_updated() -> str:
             return ""
         try:
             dt = datetime.fromisoformat(row["updated_at"])
-            return dt.strftime("%d-%b-%Y %I:%M %p")
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            ist_offset = timezone(timedelta(hours=5, minutes=30))
+            dt_ist = dt.astimezone(ist_offset)
+            return dt_ist.strftime("%d-%b-%Y %I:%M %p")
         except Exception:
             return row["updated_at"]
     finally:
