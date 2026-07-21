@@ -350,14 +350,11 @@ If you add any future secrets (e.g., for a paid data provider), add them in:
 - Database is updated in-place on Render's filesystem
 
 ### Recommended Cron Schedule
-Use an external cron service to hit `/api/fetch` throughout the day:
+Use an external cron service to hit `/api/fetch` once per day:
 
 | Time IST | Purpose |
 |----------|---------|
-| 8:00 AM | Catch overnight announcements |
-| 12:00 PM | Catch morning market announcements |
-| 4:00 PM | Catch post-market announcements |
-| 8:00 PM | Evening catch-up |
+| 12:00 PM | Daily data refresh |
 
 **Setup options:**
 - **cron-job.org** (free): Add URL `https://dividend-announcement.onrender.com/api/fetch?token=sjksf727`
@@ -549,15 +546,16 @@ git push
 - **Multi-cycle support:** Set `FETCH_CYCLES` env var to run multiple fetch cycles per invocation. Each cycle uses a fresh session and accumulates unique items. Useful for working around bare-endpoint caps.
 - **User-Agent rotation:** Random UA chosen from 5 Chrome/Firefox profiles per session
 - **Connectivity probe:** Tests `nseindia.com` homepage first; if unreachable, all NSE fetches will fail
-- **Date windows:** Small windows prevent timeouts on some Render IPs:
-  - Corporate actions: 7 days back, 1 day forward
-  - Announcements: 1 day back, 0 days forward
-  - Board meetings: 3 days back, 1 day forward
+- **Date windows:** Expanded for full data coverage via residential proxy:
+  - Corporate actions: 180 days back, 120 days forward
+  - Announcements: 60 days back, 30 days forward
+  - Board meetings: 90 days back, 30 days forward
   - F&O bhavcopy: latest available trading day
-- **Fallback:** If date-filtered fetch times out, fetcher retries without date params (NSE returns ~20 items)
+- **Timeout:** 30s per request (up from 20s)
+- **Retries:** 2 per request (down from 3)
+- **Fallback:** If date-filtered fetch fails, fetcher retries without date params (NSE returns ~20 items)
+- **Proxy:** Residential HTTP proxy via `NSE_PROXY` env var (e.g., 1024Proxy). Required for reliable date-filtered API access from cloud environments.
 - **Multi-cycle accumulation:** Set `FETCH_CYCLES` env var to run multiple fetch cycles per invocation. Each cycle uses a fresh session and accumulates unique items. Useful for working around bare-endpoint caps.
-- **Actual Render behavior:** Homepage works, date-filtered APIs may hang on some IPs, bare APIs return ~20 items. The working bot on Render gets fuller data because its specific IP doesn't trigger the date-param hang.
-- **Proxy:** Optional `NSE_PROXY` env var. Direct connection works from most Render IPs; some may need a proxy.
 
 ### Announcement Processing
 - Filters 90,000+ announcements to ~3,600 dividend-related ones
@@ -690,10 +688,20 @@ python -c "from app.database import get_latest_prices; prices = get_latest_price
 - **Inline SVG Favicon**: Replaced the missing `stock.png` link with a lightweight, inline SVG graph icon (📈).
 - **Background `/api/fetch` Endpoint**: Implemented a token-secured `/api/fetch` route that triggers the fetch script in the background of the Render server without timing out the browser request.
 - **NSE Cloud Blocking Analysis**: Confirmed that some Render IPs can reach NSE homepage but date-filtered endpoints may hang. GitHub Actions IPs get 403. Direct connection works from Render for bare endpoints with ~20 item cap.
-- **Multi-Cycle Fetching**: Added `FETCH_CYCLES` support to run multiple fetch cycles per invocation, accumulating unique items across cycles to work around bare-endpoint caps.
-- **Recommended Cron Schedule**: 4x/day external cron hitting `/api/fetch` (8 AM, 12 PM, 4 PM, 8 PM IST) for gradual data accumulation.
+- **Multi-Cycle Fetching**: Added `FETCH_CYCLES` support to run multiple fetch cycles per invocation, accumulating unique items across cycles to work around bare-endpoint caps. Default is `1`; increase only if needed.
+- **Recommended Cron Schedule**: 1x/day external cron hitting `/api/fetch` (12 PM IST) for daily data refresh.
 
 ---
 
+## 22. Recent Updates (as of 2026-07-21)
+
+- **Residential Proxy Integration**: Configured 1024Proxy residential HTTP proxy (`NSE_PROXY` env var) for reliable NSE API access from Render. Reduced bandwidth usage with 2 retries (down from 3) and 30s timeout (up from 20s).
+- **Expanded Date Windows**: Increased fetch windows for full historical data coverage:
+  - Corporate actions: 180 days back, 120 days forward (was 7 back, 1 forward)
+  - Announcements: 60 days back, 30 days forward (was 1 back, 0 forward)
+  - Board meetings: 90 days back, 30 days forward (was 3 back, 1 forward)
+- **Reduced Fetch Frequency**: Changed from 4x/day to 1x/day (12 PM IST) with `FETCH_CYCLES=1`.
+- **Bandwidth Optimization**: Lowered retries from 3 to 2 to reduce proxy bandwidth consumption. Current proxy traffic: ~490 MB remaining on plan.
+
 *Document generated: 2026-07-19*  
-*Last updated: 2026-07-20*
+*Last updated: 2026-07-21*

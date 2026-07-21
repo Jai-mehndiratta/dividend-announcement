@@ -119,8 +119,8 @@ def _warm_cookies(session: requests.Session) -> None:
         pass
 
 
-def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 20, is_json: bool = True) -> bytes | dict | None:
-    for attempt in range(3):
+def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 30, is_json: bool = True) -> bytes | dict | None:
+    for attempt in range(2):
         try:
             _warm_cookies(session)
             resp = session.get(url, timeout=timeout)
@@ -135,7 +135,7 @@ def _fetch_with_retry(session: requests.Session, url: str, timeout: int = 20, is
 
 
 def fetch_corporate_actions(session: requests.Session) -> list[dict] | None:
-    from_date, to_date = _date_window(days_back=7, days_forward=1)
+    from_date, to_date = _date_window(days_back=180, days_forward=120)
     url = (
         "https://www.nseindia.com/api/corporates-corporateActions"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
@@ -156,7 +156,7 @@ def fetch_corporate_actions(session: requests.Session) -> list[dict] | None:
 
 
 def fetch_announcements(session: requests.Session) -> list[dict] | None:
-    from_date, to_date = _date_window(days_back=1, days_forward=0)
+    from_date, to_date = _date_window(days_back=60, days_forward=30)
     url = (
         "https://www.nseindia.com/api/corporate-announcements"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
@@ -175,8 +175,8 @@ def fetch_announcements(session: requests.Session) -> list[dict] | None:
 def fetch_board_meetings(session: requests.Session) -> list[dict] | None:
     ist = _now_ist()
     today = datetime(ist.year, ist.month, ist.day)
-    from_date = _ddmmyyyy(today - timedelta(days=3))
-    to_date = _ddmmyyyy(today + timedelta(days=1))
+    from_date = _ddmmyyyy(today - timedelta(days=90))
+    to_date = _ddmmyyyy(today + timedelta(days=30))
     url = (
         "https://www.nseindia.com/api/corporate-board-meetings"
         f"?index=equities&from_date={from_date}&to_date={to_date}"
